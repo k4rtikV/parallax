@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+coverage/
+test-results/
+playwright-report/
+package-lock.json
+.env
+.env.*
+*.pem
+*.key
+uploads/
+tmp/
+temp/

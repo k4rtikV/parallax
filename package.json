@@ -1,0 +1,36 @@
+{
+  "name": "parallax",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A privacy-first, end-to-end encrypted messaging and file-sharing application.",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently --kill-others --names CLIENT,SERVER --prefix-colors cyan,magenta \"npm run dev:client\" \"npm run dev:server\"",
+    "dev:client": "npm run dev --workspace @parallax/client",
+    "dev:server": "npm run dev --workspace @parallax/server",
+    "build": "npm run build --workspace @parallax/client",
+    "start": "npm run start --workspace @parallax/server",
+    "lint": "npm run lint:client && npm run lint:server",
+    "lint:client": "npm run lint --workspace @parallax/client",
+    "lint:server": "oxlint server/src shared",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "audit": "npm audit",
+    "check": "npm run lint && npm run format:check && npm run build"
+  },
+  "workspaces": [
+    "client",
+    "server",
+    "shared"
+  ],
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11 <12"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "oxlint": "^1.97.0",
+    "prettier": "^3.10.2"
+  }
+}
