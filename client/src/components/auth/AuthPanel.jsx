@@ -1,70 +1,208 @@
+import { useState } from 'react';
+
+import {
+  AUTH_LIMITS,
+  usernameSchema,
+  loginPasswordSchema,
+  signupPasswordSchema,
+  loginSchema,
+  signupSchema,
+} from '@parallax/shared';
+
 import AuthInput from './AuthInput.jsx';
+import PasswordVisibility from './PasswordVisibility.jsx';
+import PasswordRequirements from './PasswordRequirements.jsx';
+import ParallaxWordmark from '../branding/ParallaxWordmark.jsx';
+
+import './AuthValidation.css';
+
+const PREFIX = AUTH_LIMITS.USERNAME_PREFIX;
 
 function AuthPanel({ mode, active, onNavigate }) {
   const isLogin = mode === 'login';
 
+  const [username, setUsername] = useState(PREFIX);
+  const [password, setPassword] = useState('');
+
+  const [usernameTouched, setUsernameTouched] = useState(false);
+
+  const [passwordTouched, setPasswordTouched] = useState(false);
+
+  const [passwordVisible, setPasswordVisible] = useState(false);
+
+  const [status, setStatus] = useState('');
+
+  const schema = isLogin ? loginSchema : signupSchema;
+
+  const passwordSchema = isLogin ? loginPasswordSchema : signupPasswordSchema;
+
+  const usernameResult = usernameSchema.safeParse(username);
+
+  const passwordResult = passwordSchema.safeParse(password);
+
+  const formResult = schema.safeParse({
+    username,
+    password,
+  });
+
+  const usernameError =
+    usernameTouched && !usernameResult.success ? usernameResult.error.issues[0].message : '';
+
+  const passwordError =
+    passwordTouched && !passwordResult.success ? passwordResult.error.issues[0].message : '';
+
+  const usernameValid = usernameTouched && usernameResult.success;
+
+  const passwordValid = passwordTouched && passwordResult.success;
+
+  function resetForm() {
+    setUsername(PREFIX);
+    setPassword('');
+
+    setUsernameTouched(false);
+    setPasswordTouched(false);
+
+    setPasswordVisible(false);
+    setStatus('');
+  }
+
+  function handleUsernameChange(event) {
+    const value = event.target.value.trimStart();
+
+    setUsername(value.startsWith(PREFIX) ? value : `${PREFIX}${value}`);
+
+    setUsernameTouched(true);
+    setStatus('');
+  }
+
+  function handlePasswordChange(event) {
+    setPassword(event.target.value);
+
+    setPasswordTouched(true);
+    setStatus('');
+  }
+
+  function handleSubmit(event) {
+    event.preventDefault();
+
+    if (!active) return;
+
+    setUsernameTouched(true);
+    setPasswordTouched(true);
+
+    const result = schema.safeParse({
+      username,
+      password,
+    });
+
+    if (!result.success) {
+      setStatus('');
+      return;
+    }
+
+    setStatus('Validation passed. Authentication is not connected yet.');
+  }
+
   return (
-    <section className="auth-panel" aria-labelledby={`${mode}-heading`}>
-      <h1 id={`${mode}-heading`} className="auth-panel__title" tabIndex={-1}>
-        {isLogin ? 'Welcome back.' : 'Create your account.'}
-      </h1>
+    <section className="auth-panel auth-panel--validated" aria-labelledby={`${mode}-heading`}>
+      <header className="auth-panel__header">
+        <h1 id={`${mode}-heading`} className="auth-panel__title" tabIndex={-1}>
+          {isLogin ? 'Welcome back.' : 'Create your account.'}
+        </h1>
 
-      <p className="auth-panel__subtitle">
-        {isLogin ? 'Continue to Parallax.' : 'A private way to connect.'}
-      </p>
+        <p className="auth-panel__subtitle">
+          {isLogin ? 'Continue to Parallax.' : 'A private way to connect.'}
+        </p>
+      </header>
 
-      <form className="auth-form" onSubmit={(event) => event.preventDefault()}>
-        <AuthInput
-          id={`${mode}-username`}
-          name="username"
-          label="Username"
-          placeholder={isLogin ? 'Enter username' : 'Choose a username'}
-          autoComplete="username"
-          glyph="first"
-          disabled={!active}
-        />
+      <div className="auth-panel__body">
+        <form className="auth-form" onSubmit={handleSubmit} onReset={resetForm} noValidate>
+          <AuthInput
+            id={`${mode}-username`}
+            name="username"
+            label="Username"
+            placeholder="_username"
+            autoComplete="username"
+            glyph="first"
+            disabled={!active}
+            value={username}
+            onChange={handleUsernameChange}
+            onBlur={() => setUsernameTouched(true)}
+            error={usernameError}
+            valid={usernameValid}
+            feedback={
+              usernameValid
+                ? 'Valid username format'
+                : 'One leading underscore; no other underscores.'
+            }
+          />
 
-        <AuthInput
-          id={`${mode}-password`}
-          name="password"
-          label="Password"
-          type="password"
-          placeholder={isLogin ? 'Enter password' : 'Create a password'}
-          autoComplete={isLogin ? 'current-password' : 'new-password'}
-          glyph="second"
-          disabled={!active}
-        />
+          <div className="auth-password-group">
+            <AuthInput
+              id={`${mode}-password`}
+              name="password"
+              label="Password"
+              type={passwordVisible ? 'text' : 'password'}
+              placeholder={isLogin ? 'Enter password' : 'Create a password'}
+              autoComplete={isLogin ? 'current-password' : 'new-password'}
+              glyph="second"
+              disabled={!active}
+              value={password}
+              onChange={handlePasswordChange}
+              onBlur={() => setPasswordTouched(true)}
+              error={passwordError}
+              valid={passwordValid}
+              trailingAction={
+                <PasswordVisibility
+                  visible={passwordVisible}
+                  onToggle={() => setPasswordVisible((current) => !current)}
+                  disabled={!active}
+                />
+              }
+            />
 
-        <button
-          type="submit"
-          className="auth-button auth-button--primary auth-form__submit"
-          disabled
-        >
-          {isLogin ? 'Login' : 'Sign up'}
-        </button>
-      </form>
+            <div className="password-requirements-slot" aria-hidden={isLogin ? true : undefined}>
+              {!isLogin && <PasswordRequirements password={password} />}
+            </div>
+          </div>
 
-      <div className="auth-panel__switch">
-        <span>{isLogin ? "Don't have an account?" : 'Already have an account?'}</span>
+          <button
+            type="submit"
+            className="auth-button auth-button--primary auth-form__submit"
+            disabled={!active || !formResult.success}
+          >
+            {isLogin ? 'Login' : 'Sign up'}
+          </button>
+
+          <div className="auth-form__status" role="status">
+            {status}
+          </div>
+        </form>
+      </div>
+
+      <footer className="auth-panel__navigation">
+        <div className="auth-panel__switch">
+          <span>{isLogin ? "Don't have an account?" : 'Already have an account?'}</span>
+
+          <button
+            type="button"
+            className="auth-link"
+            onClick={() => onNavigate(isLogin ? 'signup' : 'login')}
+            disabled={!active}
+          >
+            {isLogin ? 'Sign up' : 'Login'}
+          </button>
+        </div>
 
         <button
           type="button"
-          className="auth-link"
-          onClick={() => onNavigate(isLogin ? 'signup' : 'login')}
+          className="auth-link auth-panel__back"
+          onClick={() => onNavigate('landing')}
           disabled={!active}
         >
-          {isLogin ? 'Sign up' : 'Login'}
+          ← Back to <ParallaxWordmark variant="inline" />
         </button>
-      </div>
-
-      <button
-        type="button"
-        className="auth-link auth-panel__back"
-        onClick={() => onNavigate('landing')}
-        disabled={!active}
-      >
-        ← Back to Parallax
-      </button>
+      </footer>
     </section>
   );
 }

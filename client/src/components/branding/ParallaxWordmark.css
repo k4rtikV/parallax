@@ -1,0 +1,69 @@
+/* ========================================
+   HERO WORDMARK
+   ======================================== */
+
+.wordmark.wordmark--hero {
+  font-size: clamp(2rem, 11vw, 7rem);
+  letter-spacing: -0.045em;
+  gap: 0;
+}
+
+/* ========================================
+   UNDERSCORE GLYPH
+   ======================================== */
+
+.wordmark--hero > .wordmark__underscore {
+  display: block;
+  flex: 0 0 auto;
+
+  width: 0.42em;
+  height: 0.085em;
+
+  margin-inline-end: 0.07em;
+
+  transform: translateY(0.075em);
+
+  background: var(--color-text);
+}
+
+/* ========================================
+   LAVENDER GLYPHS
+   ======================================== */
+
+.wordmark--hero > .wordmark__glyph {
+  width: 0.16em;
+  height: 0.74em;
+
+  margin-inline: 0;
+}
+
+/* Optical spacing */
+
+.wordmark--hero > .brand-glyph--first {
+  margin-inline-start: 0.05em;
+  margin-inline-end: 0.055em;
+}
+
+.wordmark--hero > .brand-glyph--second {
+  margin-inline-end: 0.025em;
+}
+
+/* ========================================
+   INLINE WORDMARK
+   ======================================== */
+
+.wordmark-inline {
+  display: inline;
+  white-space: nowrap;
+
+  color: var(--color-text);
+
+  font-family: var(--font-family);
+  font-size: inherit;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.wordmark-inline__accent {
+  color: var(--color-primary);
+}

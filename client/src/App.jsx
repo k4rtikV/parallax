@@ -4,9 +4,15 @@ import { flushSync } from 'react-dom';
 import ParallaxWordmark from './components/branding/ParallaxWordmark.jsx';
 import AuthCube from './components/auth/AuthCube.jsx';
 
-import { canAnimate, morphBrandGlyphs, rotateAuthCube } from './utils/brandMorph.js';
+import {
+  canAnimate,
+  captureBrandElements,
+  morphBrandGlyphs,
+  rotateAuthCube,
+} from './utils/brandMorph.js';
 
 import './App.css';
+import './utils/brandMorph.css';
 
 function App() {
   const [screen, setScreen] = useState('landing');
@@ -14,22 +20,41 @@ function App() {
   const mainRef = useRef(null);
   const transitionLock = useRef(false);
 
-  function getGlyphs() {
+  /* ========================================
+     BRAND ELEMENT REFERENCES
+     ======================================== */
+
+  function getBrandElements() {
     const main = mainRef.current;
 
-    const scope = main.querySelector('.auth-cube__face.is-active') ?? main;
+    const activeFace = main.querySelector('.auth-cube__face.is-active');
+
+    const scope = activeFace ?? main;
 
     return [
       scope.querySelector('.brand-glyph--first'),
+
       scope.querySelector('.brand-glyph--second'),
+
+      activeFace
+        ? scope.querySelector('.auth-form__submit')
+        : scope.querySelector('.wordmark__underscore'),
     ];
   }
+
+  /* ========================================
+     SCREEN STATE
+     ======================================== */
 
   function updateScreen(nextScreen) {
     flushSync(() => {
       setScreen(nextScreen);
     });
   }
+
+  /* ========================================
+     NAVIGATION AND MOTION CONTROLLER
+     ======================================== */
 
   async function navigate(nextScreen) {
     if (transitionLock.current || screen === nextScreen) {
@@ -40,12 +65,19 @@ function App() {
 
     const main = mainRef.current;
 
-    main.inert = true;
-
     try {
       const isBrandTransition = screen === 'landing' || nextScreen === 'landing';
 
-      if (!canAnimate()) {
+      const animationEnabled = canAnimate();
+
+      const sourceSnapshots =
+        animationEnabled && isBrandTransition ? captureBrandElements(getBrandElements()) : null;
+
+      main.inert = true;
+
+      /* Reduced-motion or unsupported browser */
+
+      if (!animationEnabled) {
         main.querySelector('.auth-cube__face.is-active form')?.reset();
 
         updateScreen(nextScreen);
@@ -53,26 +85,26 @@ function App() {
         return;
       }
 
-      if (isBrandTransition) {
-        const sourceGlyphs = getGlyphs();
+      /* Landing and authentication transformations */
 
-        if (!sourceGlyphs.every(Boolean)) {
+      if (isBrandTransition) {
+        if (!sourceSnapshots) {
           updateScreen(nextScreen);
           return;
         }
-
-        const sourceRects = sourceGlyphs.map((glyph) => glyph.getBoundingClientRect());
 
         main.classList.add('is-morphing');
 
         updateScreen(nextScreen);
 
-        const targets = getGlyphs();
+        const targets = getBrandElements();
 
         if (targets.every(Boolean)) {
-          await morphBrandGlyphs(sourceRects, targets, nextScreen === 'landing');
+          await morphBrandGlyphs(sourceSnapshots, targets, nextScreen === 'landing');
         }
       } else {
+        /* Login and signup cube rotation */
+
         const cube = main.querySelector('.auth-cube');
 
         if (cube) {
@@ -93,16 +125,27 @@ function App() {
       main.classList.remove('is-morphing');
 
       main.inert = false;
-
       transitionLock.current = false;
 
+      /* Restore keyboard focus */
+
       const focusTarget = document.getElementById(
-        nextScreen === 'landing' ? 'landing-login' : `${nextScreen}-heading`,
+        nextScreen === 'landing'
+          ? screen === 'signup'
+            ? 'landing-signup'
+            : 'landing-login'
+          : `${nextScreen}-heading`,
       );
 
-      focusTarget?.focus({ preventScroll: true });
+      focusTarget?.focus({
+        preventScroll: true,
+      });
     }
   }
+
+  /* ========================================
+     APPLICATION ROOT
+     ======================================== */
 
   return (
     <main className="landing" ref={mainRef}>
@@ -113,6 +156,7 @@ function App() {
           <div className="landing__actions">
             <button
               id="landing-login"
+              type="button"
               className="auth-button auth-button--primary"
               onClick={() => navigate('login')}
             >
@@ -120,6 +164,8 @@ function App() {
             </button>
 
             <button
+              id="landing-signup"
+              type="button"
               className="auth-button auth-button--secondary"
               onClick={() => navigate('signup')}
             >

@@ -16,7 +16,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "audit": "npm audit",
-    "check": "npm run lint && npm run format:check && npm run build"
+    "check": "npm run lint && npm run format:check && npm run test:auth && npm run build",
+    "test:auth": "node --test shared/tests/auth.test.js"
   },
   "workspaces": [
     "client",

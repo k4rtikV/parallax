@@ -1,0 +1,413 @@
+/* ========================================
+   AUTHENTICATION PANEL LAYOUT
+   ======================================== */
+
+.auth-panel.auth-panel--validated {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 8px;
+
+  width: 100%;
+  height: 100%;
+  max-width: 372px;
+  max-height: 100%;
+  min-height: 0;
+
+  padding: 6px;
+
+  overflow: visible;
+}
+
+/* ========================================
+   PANEL HEADER
+   ======================================== */
+
+.auth-panel__header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.auth-panel--validated .auth-panel__title {
+  line-height: 1.15;
+}
+
+.auth-panel--validated .auth-panel__subtitle {
+  margin: 8px 0 14px;
+  line-height: 1.4;
+}
+
+/* ========================================
+   SCROLLABLE FORM BODY
+   ======================================== */
+
+.auth-panel__body {
+  min-width: 0;
+  min-height: 0;
+
+  padding: 4px;
+
+  overflow-x: hidden;
+  overflow-y: auto;
+
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.auth-panel__body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.auth-panel--validated .auth-form {
+  gap: 8px;
+}
+
+/* ========================================
+   FIELD VALIDATION
+   ======================================== */
+
+.auth-field--validated {
+  gap: 5px;
+}
+
+.auth-field__feedback {
+  min-height: 28px;
+  padding-inline: 2px;
+
+  color: var(--color-text-secondary);
+
+  font-size: 0.7rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.auth-field--invalid .auth-field__outline {
+  border-color: var(--color-error);
+}
+
+.auth-field--invalid .auth-field__container:focus-within .auth-field__outline {
+  border-color: var(--color-error);
+}
+
+.auth-field--invalid .auth-field__feedback {
+  color: var(--color-error);
+}
+
+.auth-field--valid .auth-field__feedback {
+  color: var(--color-success);
+}
+
+/* Consistent, single-colour focus styling */
+
+.auth-panel--validated .auth-field__input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.auth-field--invalid .auth-field__input:focus-visible {
+  outline-color: var(--color-error);
+}
+
+/* ========================================
+   BROWSER AUTOFILL
+   ======================================== */
+
+.auth-field__input:-webkit-autofill,
+.auth-field__input:-webkit-autofill:hover,
+.auth-field__input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--color-text);
+  -webkit-box-shadow: 0 0 0 1000px var(--color-surface) inset;
+
+  caret-color: var(--color-text);
+}
+
+.auth-field__input:autofill {
+  box-shadow: 0 0 0 1000px var(--color-surface) inset;
+  color: var(--color-text);
+  caret-color: var(--color-text);
+}
+
+/* ========================================
+   PASSWORD VISIBILITY
+   ======================================== */
+
+.auth-field__input.auth-field__input--with-action {
+  padding-right: 48px;
+}
+
+.auth-field__action {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+
+  transform: translateY(-50%);
+  z-index: 1;
+}
+
+.password-visibility {
+  display: grid;
+  place-items: center;
+
+  width: 44px;
+  height: 44px;
+
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+
+  color: var(--color-text-secondary);
+  background: transparent;
+
+  transition: color var(--duration-fast);
+}
+
+.password-visibility:not(:disabled):hover {
+  color: var(--color-primary);
+}
+
+/* ========================================
+   PASSWORD REQUIREMENTS
+   ======================================== */
+
+.auth-password-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+}
+
+/*
+ * Both cube faces reserve identical space.
+ * Login leaves this slot empty.
+ * Signup displays the requirement meter.
+ */
+
+.password-requirements-slot {
+  min-height: 26px;
+  width: 100%;
+}
+
+.password-requirements {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.password-requirements__meter {
+  display: flex;
+  gap: 4px;
+}
+
+.password-requirements__segment {
+  flex: 1;
+  height: 3px;
+
+  border-radius: 2px;
+  background: var(--color-border);
+
+  transition: background var(--duration-fast);
+}
+
+.password-requirements__segment.is-filled {
+  background: var(--color-primary-muted);
+}
+
+.password-requirements__segment.is-filled.is-complete {
+  background: var(--color-primary);
+}
+
+.password-requirements__details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+
+  color: var(--color-text-secondary);
+
+  font-size: 0.65rem;
+  line-height: 1.3;
+}
+
+/* ========================================
+   SUBMIT BUTTON AND STATUS
+   ======================================== */
+
+.auth-panel--validated .auth-form__submit {
+  width: 100%;
+  margin-top: 0;
+}
+
+.auth-form__status {
+  min-height: 28px;
+  padding-inline: 2px;
+
+  color: var(--color-text-secondary);
+
+  font-size: 0.7rem;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* ========================================
+   PERSISTENT PANEL NAVIGATION
+   ======================================== */
+
+.auth-panel__navigation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+
+  min-width: 0;
+  width: 100%;
+  padding-bottom: 4px;
+}
+
+.auth-panel--validated .auth-panel__switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+
+  width: 100%;
+  min-height: 24px;
+
+  margin: 0;
+
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.auth-panel--validated .auth-panel__switch .auth-link {
+  margin: 0;
+  padding: 4px 2px;
+
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.auth-panel--validated .auth-panel__back {
+  min-height: 24px;
+
+  margin: 0;
+  padding: 4px 8px;
+
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+/* ========================================
+   BRAND MORPH COMPATIBILITY
+   ======================================== */
+
+.auth-field__feedback,
+.auth-field__action,
+.password-requirements,
+.auth-form__status {
+  transition: opacity var(--duration-normal);
+}
+
+.is-morphing .auth-field__feedback,
+.is-morphing .auth-field__action,
+.is-morphing .password-requirements,
+.is-morphing .auth-form__status {
+  opacity: 0;
+}
+
+/* ========================================
+   RESPONSIVE DESIGN
+   ======================================== */
+
+@media (max-width: 600px) {
+  .auth-panel.auth-panel--validated {
+    gap: 6px;
+  }
+
+  .auth-panel--validated .auth-panel__subtitle {
+    margin-bottom: 8px;
+  }
+
+  .auth-panel--validated .auth-form {
+    gap: 6px;
+  }
+
+  .auth-panel__navigation {
+    gap: 4px;
+  }
+}
+
+@media (max-width: 480px) {
+  .auth-panel.auth-panel--validated {
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .auth-panel--validated .auth-panel__title {
+    font-size: 1.6rem;
+  }
+
+  .auth-panel--validated .auth-panel__subtitle {
+    margin: 4px 0 6px;
+    font-size: 0.8rem;
+  }
+
+  .auth-panel__body {
+    padding: 3px;
+  }
+
+  .auth-panel--validated .auth-form {
+    gap: 6px;
+  }
+
+  .auth-field--validated {
+    gap: 4px;
+  }
+
+  .auth-field__feedback {
+    min-height: 26px;
+    font-size: 0.65rem;
+  }
+
+  .password-requirements-slot {
+    min-height: 24px;
+  }
+
+  .password-visibility {
+    width: 40px;
+    height: 40px;
+  }
+
+  .auth-panel--validated .auth-panel__switch,
+  .auth-panel--validated .auth-panel__back {
+    font-size: 0.75rem;
+  }
+
+  .auth-panel__navigation {
+    gap: 2px;
+    padding-bottom: 0;
+  }
+}
+
+/* ========================================
+   REDUCED MOTION
+   ======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .password-visibility,
+  .password-requirements__segment,
+  .auth-field__feedback,
+  .auth-field__action,
+  .password-requirements,
+  .auth-form__status {
+    transition: none;
+  }
+}

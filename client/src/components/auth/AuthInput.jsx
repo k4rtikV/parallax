@@ -7,9 +7,27 @@ function AuthInput({
   autoComplete,
   glyph,
   disabled = false,
+  value,
+  onChange,
+  onBlur,
+  error,
+  valid = false,
+  feedback,
+  trailingAction,
 }) {
+  const feedbackId = `${id}-feedback`;
+
+  const fieldClass = [
+    'auth-field',
+    'auth-field--validated',
+    error ? 'auth-field--invalid' : '',
+    valid ? 'auth-field--valid' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
-    <div className="auth-field">
+    <div className={fieldClass}>
       <label htmlFor={id} className="auth-field__label">
         {label}
       </label>
@@ -21,11 +39,25 @@ function AuthInput({
           id={id}
           name={name}
           type={type}
+          value={value}
+          onChange={onChange}
+          onBlur={onBlur}
           placeholder={placeholder}
           autoComplete={autoComplete}
-          className="auth-field__input"
           disabled={disabled}
+          required
+          aria-invalid={Boolean(error)}
+          aria-describedby={feedbackId}
+          className={['auth-field__input', trailingAction ? 'auth-field__input--with-action' : '']
+            .filter(Boolean)
+            .join(' ')}
         />
+
+        {trailingAction && <div className="auth-field__action">{trailingAction}</div>}
+      </div>
+
+      <div id={feedbackId} className="auth-field__feedback" aria-live="polite">
+        {error || feedback || ''}
       </div>
     </div>
   );

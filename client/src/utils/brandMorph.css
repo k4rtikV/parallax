@@ -1,0 +1,64 @@
+/* ========================================
+   PARALLAX THREE-ELEMENT MOTION SYSTEM
+   ======================================== */
+
+/*
+ * The underscore is a geometric animation source.
+ * It must not participate in the ordinary
+ * wordmark text fade.
+ */
+
+.is-morphing .wordmark.wordmark--hero > .wordmark__underscore {
+  opacity: 1;
+  transition: none;
+}
+
+/* ========================================
+   SUBMIT BUTTON TRANSFORMATION
+   ======================================== */
+
+/*
+ * Keep the button's actual surface appearance
+ * available for geometry and colour measurement.
+ *
+ * The animation overlay temporarily hides
+ * the real button while transforming.
+ */
+
+.is-morphing .auth-panel--validated .auth-form__submit {
+  opacity: 1;
+  color: transparent;
+  transition: none;
+}
+
+/*
+ * Preserve the existing disabled appearance.
+ * The underscore must transform into the
+ * correct disabled or enabled button state.
+ */
+
+.is-morphing .auth-panel--validated .auth-form__submit:disabled {
+  opacity: 0.55;
+}
+
+/* ========================================
+   GEOMETRIC OVERLAY
+   ======================================== */
+
+.brand-morph-overlay {
+  pointer-events: none;
+  user-select: none;
+
+  transform-origin: center;
+}
+
+/* ========================================
+   REDUCED MOTION
+   ======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .wordmark__underscore,
+  .auth-form__submit {
+    transition: none;
+  }
+}
