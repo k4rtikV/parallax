@@ -1,0 +1,188 @@
+/* ========================================
+   CONTEXTUAL NOTIFICATIONS
+   ======================================== */
+
+.inline-notice {
+  --notice-accent: #a99bfa;
+  --notice-border: #625988;
+
+  display: flex;
+  align-items: center;
+
+  gap: 11px;
+
+  width: 100%;
+  min-width: 0;
+
+  padding: 10px 12px;
+
+  border: 1px solid var(--notice-border);
+  border-left: 3px solid var(--notice-accent);
+  border-radius: 7px;
+
+  color: var(--shell-text, #eeeeef);
+  background: var(--shell-surface, #111116);
+
+  animation: inline-notice-enter 160ms ease-out;
+}
+
+.inline-notice--success {
+  --notice-accent: #4ade80;
+  --notice-border: #36564a;
+}
+
+.inline-notice--error {
+  --notice-accent: #f87171;
+  --notice-border: #784044;
+}
+
+/* ========================================
+   NOTICE CONTENT
+   ======================================== */
+
+.inline-notice__icon {
+  display: grid;
+  place-items: center;
+
+  flex: 0 0 auto;
+
+  color: var(--notice-accent);
+}
+
+.inline-notice__content {
+  display: flex;
+  flex-direction: column;
+
+  flex: 1 1 auto;
+
+  gap: 3px;
+
+  min-width: 0;
+
+  overflow-wrap: anywhere;
+}
+
+.inline-notice__content strong {
+  color: var(--notice-accent);
+
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.inline-notice__content p {
+  margin: 0;
+
+  color: var(--shell-text, #eeeeef);
+
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+/* ========================================
+   DISMISS CONTROL
+   ======================================== */
+
+.inline-notice__dismiss {
+  display: grid;
+  place-items: center;
+
+  flex: 0 0 auto;
+
+  width: 32px;
+  height: 32px;
+
+  padding: 0;
+
+  border: 0;
+  border-radius: 5px;
+
+  color: var(--shell-text-secondary, #9a9aa5);
+  background: transparent;
+
+  cursor: pointer;
+
+  transition:
+    color 150ms ease,
+    background 150ms ease;
+}
+
+.inline-notice__dismiss:hover {
+  color: var(--shell-text, #eeeeef);
+  background: var(--shell-elevated, #19191f);
+}
+
+.inline-notice__dismiss:focus-visible {
+  outline: 2px solid var(--notice-accent);
+  outline-offset: -2px;
+}
+
+/* ========================================
+   SCREEN READER ANNOUNCEMENTS
+   ======================================== */
+
+.inline-notice__live {
+  position: absolute;
+
+  width: 1px;
+  height: 1px;
+
+  padding: 0;
+  margin: -1px;
+
+  overflow: hidden;
+
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+
+  white-space: nowrap;
+
+  border: 0;
+}
+
+/* ========================================
+   NOTICE MOTION
+   ======================================== */
+
+@keyframes inline-notice-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scaleY(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+/* ========================================
+   MOBILE
+   ======================================== */
+
+@media (max-width: 700px) {
+  .inline-notice {
+    gap: 8px;
+
+    padding: 8px 10px;
+  }
+
+  .inline-notice__dismiss {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ========================================
+   REDUCED MOTION
+   ======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .inline-notice {
+    animation: none;
+  }
+
+  .inline-notice__dismiss {
+    transition: none;
+  }
+}

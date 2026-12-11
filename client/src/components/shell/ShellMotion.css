@@ -1,0 +1,38 @@
+/* ========================================
+   APPLICATION MOTION PREFERENCE
+   ======================================== */
+
+/*
+ * Disable decorative CSS animations and
+ * transitions throughout the shell when
+ * reduced motion is active.
+ *
+ * JavaScript-driven Web Animations API
+ * transitions are controlled separately.
+ */
+
+.app-shell[data-motion='off'],
+.app-shell[data-motion='off'] *,
+.app-shell[data-motion='off'] *::before,
+.app-shell[data-motion='off'] *::after {
+  animation: none !important;
+  transition: none !important;
+
+  scroll-behavior: auto !important;
+}
+
+/* ========================================
+   SYSTEM ACCESSIBILITY FALLBACK
+   ======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell,
+  .app-shell *,
+  .app-shell *::before,
+  .app-shell *::after {
+    animation: none !important;
+    transition: none !important;
+
+    scroll-behavior: auto !important;
+  }
+}

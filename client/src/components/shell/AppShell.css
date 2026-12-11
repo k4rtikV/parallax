@@ -1,0 +1,539 @@
+/* ========================================
+   DEVELOPMENT PREVIEW
+   ======================================== */
+
+body.shell-preview-page {
+  display: block;
+
+  width: 100%;
+  min-width: 0;
+  min-height: 100vh;
+
+  margin: 0;
+
+  background: var(--color-background, #09090c);
+}
+
+.shell-preview-page #root {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+
+  margin: 0;
+  padding: 0;
+}
+
+/* ========================================
+   APPLICATION SHELL
+   ======================================== */
+
+.app-shell {
+  --shell-topbar-height: 64px;
+  --shell-footer-height: 30px;
+
+  --shell-primary: var(--color-primary, #a99bfa);
+  --shell-primary-muted: var(--color-primary-muted, #8376bd);
+  --shell-primary-border: #625988;
+
+  --shell-background: #09090c;
+  --shell-surface: var(--color-surface, #111116);
+  --shell-elevated: #19191f;
+
+  --shell-border: var(--color-border, #292930);
+
+  --shell-text: var(--color-text, #eeeeef);
+  --shell-text-secondary: var(--color-text-secondary, #9a9aa5);
+
+  --shell-motion-duration: 220ms;
+  --shell-motion-easing: cubic-bezier(0.4, 0, 0.2, 1);
+
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+
+  width: 100%;
+
+  height: 100vh;
+  height: 100dvh;
+
+  min-width: 0;
+
+  overflow: hidden;
+
+  color: var(--shell-text);
+  background: var(--shell-background);
+
+  text-align: left;
+}
+
+.app-shell,
+.app-shell * {
+  box-sizing: border-box;
+}
+
+/* ========================================
+   TOPBAR
+   ======================================== */
+
+.shell-topbar {
+  display: grid;
+
+  grid-template-columns:
+    minmax(0, 1fr)
+    auto
+    minmax(0, 1fr);
+
+  grid-template-areas: 'brand navigation account';
+
+  align-items: center;
+  gap: 24px;
+
+  min-height: var(--shell-topbar-height);
+  min-width: 0;
+
+  padding: 0 24px;
+
+  background: var(--shell-surface);
+
+  border-bottom: 1px solid var(--shell-primary-border);
+}
+
+/* ========================================
+   TOPBAR WORDMARK
+   ======================================== */
+
+.shell-topbar__brand {
+  grid-area: brand;
+
+  display: flex;
+  align-items: center;
+
+  min-width: 0;
+
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+
+  user-select: none;
+}
+
+/* ========================================
+   PRIMARY NAVIGATION
+   ======================================== */
+
+.shell-navigation {
+  grid-area: navigation;
+
+  position: relative;
+
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+
+  align-items: stretch;
+
+  width: 330px;
+  min-height: var(--shell-topbar-height);
+}
+
+.shell-navigation__button {
+  position: relative;
+
+  min-width: 0;
+  min-height: 44px;
+
+  padding: 8px 12px;
+
+  border: 0;
+  border-radius: 0;
+
+  color: var(--shell-text-secondary);
+  background: transparent;
+
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+
+  cursor: pointer;
+
+  transition:
+    color var(--shell-motion-duration) var(--shell-motion-easing),
+    background var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.shell-navigation__button:hover {
+  color: var(--shell-text);
+  background: rgb(169 155 250 / 4%);
+}
+
+.shell-navigation__button.is-active {
+  color: var(--shell-primary);
+}
+
+/* ========================================
+   SIGNATURE UNDERSCORE INDICATOR
+   ======================================== */
+
+.shell-navigation__indicator {
+  position: absolute;
+
+  bottom: 8px;
+  left: 0;
+
+  width: calc(100% / 3);
+  height: 3px;
+
+  transform: translateX(calc(var(--active-index, 0) * 100%));
+
+  transition: transform var(--shell-motion-duration) var(--shell-motion-easing);
+
+  pointer-events: none;
+}
+
+.shell-navigation__indicator::after {
+  display: block;
+
+  width: 26px;
+  height: 100%;
+
+  margin-inline: auto;
+
+  border-radius: 1px;
+
+  background: var(--shell-primary);
+
+  content: '';
+}
+
+/* ========================================
+   ACCOUNT CONTROLS
+   ======================================== */
+
+.shell-topbar__account {
+  grid-area: account;
+
+  display: flex;
+  justify-content: flex-end;
+
+  min-width: 0;
+}
+
+.shell-account-button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+
+  gap: 10px;
+
+  max-width: 100%;
+  min-height: 44px;
+
+  padding: 4px 6px 4px 10px;
+
+  border: 0;
+  border-radius: 8px;
+
+  color: var(--shell-text);
+  background: transparent;
+
+  font: inherit;
+
+  cursor: pointer;
+
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.shell-account-button:hover {
+  background: var(--shell-elevated);
+}
+
+.shell-account-button__username {
+  min-width: 0;
+
+  overflow: hidden;
+
+  color: var(--shell-text);
+
+  font-size: 0.8rem;
+  font-weight: 500;
+
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-account-button__avatar {
+  display: grid;
+  place-items: center;
+
+  flex: 0 0 auto;
+
+  width: 32px;
+  height: 32px;
+
+  border: 1px solid var(--shell-primary-border);
+  border-radius: 50%;
+
+  color: var(--shell-primary);
+  background: #38304e;
+
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* ========================================
+   KEYBOARD FOCUS
+   ======================================== */
+
+.shell-navigation__button:focus-visible,
+.shell-account-button:focus-visible {
+  outline: 2px solid var(--shell-primary);
+  outline-offset: -3px;
+}
+
+/* ========================================
+   APPLICATION CONTENT
+   ======================================== */
+
+.shell-content {
+  display: grid;
+
+  min-width: 0;
+  min-height: 0;
+
+  overflow: auto;
+
+  background: var(--shell-background);
+}
+
+/* ========================================
+   DEVELOPMENT PLACEHOLDER
+   ======================================== */
+
+.shell-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+
+  gap: 12px;
+
+  min-width: 0;
+
+  padding: 24px;
+
+  text-align: center;
+}
+
+.shell-placeholder__icon {
+  display: grid;
+  place-items: center;
+
+  width: 72px;
+  height: 72px;
+
+  margin-bottom: 4px;
+
+  border: 1px solid var(--shell-border);
+  border-radius: 16px;
+
+  color: var(--shell-primary-muted);
+  background: var(--shell-surface);
+}
+
+.shell-placeholder__title {
+  margin: 0;
+
+  color: var(--shell-text);
+
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.shell-placeholder__description {
+  max-width: 320px;
+
+  margin: 0;
+
+  color: var(--shell-text-secondary);
+
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+.shell-placeholder__preview-label {
+  margin-top: 6px;
+
+  color: var(--shell-text-secondary);
+
+  font-size: 0.7rem;
+}
+
+/* ========================================
+   PERSISTENT FOOTER
+   ======================================== */
+
+.shell-footer {
+  display: grid;
+
+  grid-template-columns:
+    minmax(0, 1fr)
+    auto
+    minmax(0, 1fr);
+
+  align-items: center;
+  gap: 12px;
+
+  min-width: 0;
+  min-height: var(--shell-footer-height);
+
+  padding: 5px 16px;
+
+  border-top: 1px solid var(--shell-primary-border);
+
+  color: var(--shell-text-secondary);
+  background: var(--shell-surface);
+
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.shell-footer__connection {
+  display: flex;
+  align-items: center;
+
+  gap: 7px;
+
+  min-width: 0;
+}
+
+.shell-footer__status-dot {
+  display: block;
+
+  flex: 0 0 auto;
+
+  width: 6px;
+  height: 6px;
+
+  border-radius: 50%;
+
+  background: var(--shell-text-secondary);
+}
+
+.shell-footer__storage {
+  text-align: center;
+}
+
+.shell-footer__version {
+  text-align: right;
+
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ========================================
+   TABLET LAYOUT
+   ======================================== */
+
+@media (max-width: 900px) {
+  .shell-topbar {
+    gap: 16px;
+
+    padding-inline: 16px;
+  }
+
+  .shell-navigation {
+    width: 270px;
+  }
+}
+
+/* ========================================
+   MOBILE LAYOUT
+   ======================================== */
+
+@media (max-width: 600px) {
+  .app-shell {
+    --shell-topbar-height: 52px;
+  }
+
+  .shell-topbar {
+    grid-template-columns:
+      minmax(0, 1fr)
+      minmax(0, 1fr);
+
+    grid-template-areas:
+      'brand account'
+      'navigation navigation';
+
+    gap: 0 12px;
+
+    padding: 0 12px;
+  }
+
+  .shell-topbar__brand {
+    min-height: var(--shell-topbar-height);
+
+    font-size: 1.35rem;
+  }
+
+  .shell-navigation {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .shell-navigation__button {
+    padding-bottom: 12px;
+
+    font-size: 0.8rem;
+  }
+
+  .shell-navigation__indicator {
+    bottom: 5px;
+
+    height: 2px;
+  }
+
+  .shell-account-button__avatar {
+    width: 28px;
+    height: 28px;
+  }
+
+  .shell-placeholder__title {
+    font-size: 1.5rem;
+  }
+
+  .shell-footer {
+    gap: 8px;
+
+    padding-inline: 10px;
+
+    font-size: 0.6rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .shell-account-button {
+    gap: 5px;
+
+    padding-inline: 4px;
+  }
+
+  .shell-account-button__username {
+    font-size: 0.7rem;
+  }
+
+  .shell-topbar__brand {
+    font-size: 1.2rem;
+  }
+}
+
+/* ========================================
+   REDUCED MOTION
+   ======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-navigation__button,
+  .shell-navigation__indicator,
+  .shell-account-button {
+    transition: none;
+  }
+}

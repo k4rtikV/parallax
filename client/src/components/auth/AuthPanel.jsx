@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 
 import {
   AUTH_LIMITS,
@@ -12,7 +12,10 @@ import {
 import AuthInput from './AuthInput.jsx';
 import PasswordVisibility from './PasswordVisibility.jsx';
 import PasswordRequirements from './PasswordRequirements.jsx';
+
 import ParallaxWordmark from '../branding/ParallaxWordmark.jsx';
+
+import PreviewFlowContext from '../../context/PreviewFlowContext.js';
 
 import './AuthValidation.css';
 
@@ -21,7 +24,12 @@ const PREFIX = AUTH_LIMITS.USERNAME_PREFIX;
 function AuthPanel({ mode, active, onNavigate }) {
   const isLogin = mode === 'login';
 
+  const enterPreview = useContext(PreviewFlowContext);
+
+  const previewEnabled = import.meta.env.DEV && typeof enterPreview === 'function';
+
   const [username, setUsername] = useState(PREFIX);
+
   const [password, setPassword] = useState('');
 
   const [usernameTouched, setUsernameTouched] = useState(false);
@@ -100,6 +108,18 @@ function AuthPanel({ mode, active, onNavigate }) {
       return;
     }
 
+    /*
+     * Only the separate development flow
+     * can enter the fictional application.
+     *
+     * Credentials are not passed to it.
+     */
+
+    if (previewEnabled) {
+      void enterPreview();
+      return;
+    }
+
     setStatus('Validation passed. Authentication is not connected yet.');
   }
 
@@ -171,11 +191,17 @@ function AuthPanel({ mode, active, onNavigate }) {
             className="auth-button auth-button--primary auth-form__submit"
             disabled={!active || !formResult.success}
           >
-            {isLogin ? 'Login' : 'Sign up'}
+            {previewEnabled
+              ? isLogin
+                ? 'Preview login'
+                : 'Preview signup'
+              : isLogin
+                ? 'Login'
+                : 'Sign up'}
           </button>
 
           <div className="auth-form__status" role="status">
-            {status}
+            {previewEnabled ? 'Development preview only.' : status}
           </div>
         </form>
       </div>

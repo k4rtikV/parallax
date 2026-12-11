@@ -1,0 +1,38 @@
+/* ========================================
+   LANDING WORDMARK MOTION SURFACE
+   ======================================== */
+
+.landing__wordmark-motion {
+  display: inline-flex;
+
+  align-items: center;
+  justify-content: center;
+
+  max-width: 100%;
+
+  transform-origin: center;
+}
+
+/* ========================================
+   LOGOUT WORDMARK RETURN
+   ======================================== */
+
+.landing.is-wordmark-returning .landing__wordmark-motion {
+  will-change: transform;
+
+  pointer-events: none;
+}
+
+/*
+ * Preserve the landing layout during
+ * the animation so the wordmark's final
+ * position does not change.
+ */
+
+.landing.is-wordmark-returning .landing__actions {
+  opacity: 0;
+
+  visibility: hidden;
+
+  pointer-events: none;
+}

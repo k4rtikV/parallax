@@ -1,0 +1,171 @@
+.cube-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+
+  gap: 20px;
+
+  width: 100%;
+  min-width: 0;
+}
+
+.cube-view__controls {
+  position: relative;
+
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+
+  width: min(100%, 340px);
+
+  border-bottom: 1px solid var(--shell-border);
+}
+
+.cube-view__controls button {
+  min-height: 44px;
+
+  padding: 10px;
+
+  border: 0;
+  border-radius: 0;
+
+  color: var(--shell-text-secondary);
+  background: transparent;
+
+  font: inherit;
+  font-size: 0.85rem;
+
+  cursor: pointer;
+
+  transition: color 150ms ease;
+}
+
+.cube-view__controls button:hover,
+.cube-view__controls button.is-active {
+  color: var(--shell-primary);
+}
+
+.cube-view__controls button:focus-visible {
+  outline: 2px solid var(--shell-primary);
+  outline-offset: -3px;
+}
+
+.cube-view__indicator {
+  position: absolute;
+
+  bottom: -1px;
+  left: 0;
+
+  width: 50%;
+  height: 3px;
+
+  transform: translateX(calc(var(--cube-view-index, 0) * 100%));
+
+  transition: transform 220ms ease;
+
+  pointer-events: none;
+}
+
+.cube-view__indicator::after {
+  display: block;
+
+  width: 32px;
+  height: 100%;
+
+  margin-inline: auto;
+
+  background: var(--shell-primary);
+
+  content: '';
+}
+
+/* True square geometry */
+
+.cube-view__stage {
+  position: relative;
+
+  width: min(100%, 520px);
+  aspect-ratio: 1 / 1;
+
+  perspective: 1600px;
+}
+
+.cube-view__track {
+  position: relative;
+
+  width: 100%;
+  height: 100%;
+
+  transform-style: preserve-3d;
+}
+
+.cube-view__face {
+  position: absolute;
+
+  inset: 0;
+
+  padding: 1px;
+
+  border: 1px solid var(--shell-primary-border);
+  border-radius: 10px;
+
+  background: var(--shell-surface);
+
+  visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.cube-view__face.is-active {
+  visibility: visible;
+}
+
+.cube-view__surface {
+  width: 100%;
+  height: 100%;
+
+  padding: 18px;
+
+  overflow-x: hidden;
+  overflow-y: auto;
+
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+
+.cube-view__surface::-webkit-scrollbar {
+  display: none;
+}
+
+/* Both faces become visible during rotation */
+
+.cube-view__stage.is-rotating .cube-view__face {
+  visibility: visible;
+}
+
+.cube-view__stage.is-rotating .cube-view__face--front {
+  transform: translateZ(var(--cube-view-depth));
+}
+
+.cube-view__stage.is-rotating .cube-view__face--right {
+  transform: rotateY(90deg) translateZ(var(--cube-view-depth));
+}
+
+@media (max-width: 600px) {
+  .cube-view {
+    gap: 14px;
+  }
+
+  .cube-view__stage {
+    perspective: 1100px;
+  }
+
+  .cube-view__surface {
+    padding: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cube-view__controls button,
+  .cube-view__indicator {
+    transition: none;
+  }
+}

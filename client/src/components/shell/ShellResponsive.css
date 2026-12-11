@@ -1,0 +1,505 @@
+/* ========================================
+   PREVIEW DOCUMENT BOUNDARIES
+   ======================================== */
+
+/*
+ * These document-level rules apply only to
+ * the temporary shell preview.
+ */
+
+html:has(body.shell-preview-page) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body.shell-preview-page {
+  min-height: 0;
+
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.shell-preview-page #root {
+  min-height: 0;
+}
+
+/* ========================================
+   DYNAMIC APPLICATION VIEWPORT
+   ======================================== */
+
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+
+  height: var(--shell-viewport-height, 100dvh);
+
+  min-width: 0;
+  min-height: 0;
+}
+
+/*
+ * Account for visual viewport displacement
+ * in the standalone development preview.
+ */
+
+.shell-preview-page .app-shell {
+  position: relative;
+
+  top: var(--shell-viewport-top, 0px);
+}
+
+.app-shell .shell-content {
+  min-width: 0;
+  min-height: 0;
+
+  overscroll-behavior: contain;
+}
+
+/* ========================================
+   INDEPENDENT PAGE SCROLLING
+   ======================================== */
+
+.app-shell .shell-chat-page,
+.app-shell .shell-files-page,
+.app-shell .shell-settings-page {
+  min-width: 0;
+  min-height: 0;
+}
+
+.app-shell .shell-chat-page[hidden],
+.app-shell .shell-files-page[hidden],
+.app-shell .shell-settings-page[hidden] {
+  display: none;
+}
+
+.app-shell .shell-files-page,
+.app-shell .shell-settings-page {
+  overscroll-behavior: contain;
+}
+
+/* ========================================
+   CONVERSATION PANE
+   ======================================== */
+
+.app-shell .conversation-pane__header,
+.app-shell .conversation-search,
+.app-shell .conversation-filters {
+  flex-shrink: 0;
+}
+
+.app-shell .conversation-list {
+  min-height: 0;
+
+  overscroll-behavior: contain;
+}
+
+.app-shell .conversation-item__content,
+.app-shell .conversation-item__meta,
+.app-shell .message-workspace__identity {
+  min-width: 0;
+}
+
+.app-shell .user-discovery {
+  overscroll-behavior: contain;
+}
+
+/* ========================================
+   MESSAGE THREAD
+   ======================================== */
+
+.app-shell .message-thread {
+  min-width: 0;
+  min-height: 0;
+}
+
+.app-shell .message-viewport {
+  min-width: 0;
+  min-height: 0;
+
+  overflow-wrap: anywhere;
+
+  overscroll-behavior: contain;
+}
+
+.app-shell .message-history {
+  flex-shrink: 0;
+}
+
+.app-shell .message-bubble {
+  min-width: 0;
+
+  overflow-wrap: anywhere;
+}
+
+.app-shell .message-reply-reference {
+  min-width: 0;
+}
+
+.app-shell .message-attachment {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ========================================
+   COMPOSER STABILITY
+   ======================================== */
+
+.app-shell .message-composer-region {
+  flex-shrink: 0;
+
+  min-width: 0;
+}
+
+.app-shell .message-composer {
+  flex-shrink: 0;
+}
+
+.app-shell .message-composer textarea {
+  min-width: 0;
+
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.app-shell .composer-context {
+  min-width: 0;
+}
+
+.app-shell .composer-context > button {
+  flex-shrink: 0;
+}
+
+.app-shell .inline-notice__content {
+  min-width: 0;
+
+  overflow-wrap: anywhere;
+}
+
+/* ========================================
+   FILES WORKSPACE
+   ======================================== */
+
+/*
+ * Keep the cube square while allowing it
+ * to adapt to shorter viewports.
+ */
+
+.app-shell .cube-view__stage {
+  width: min(100%, 520px, max(280px, calc(var(--shell-viewport-height, 100dvh) - 240px)));
+
+  aspect-ratio: 1 / 1;
+}
+
+.app-shell .cube-view__surface {
+  min-width: 0;
+
+  overscroll-behavior: contain;
+}
+
+.app-shell .files-item__details {
+  min-width: 0;
+}
+
+/* ========================================
+   SETTINGS WORKSPACE
+   ======================================== */
+
+.app-shell .settings-content,
+.app-shell .settings-section,
+.app-shell .settings-row__details,
+.app-shell .settings-row__value {
+  min-width: 0;
+
+  overflow-wrap: anywhere;
+}
+
+.app-shell .settings-navigation {
+  overscroll-behavior-x: contain;
+}
+
+.app-shell .settings-navigation button:focus-visible {
+  outline-offset: -3px;
+}
+
+/* ========================================
+   KEYBOARD FOCUS
+   ======================================== */
+
+.app-shell .files-search button:focus-visible,
+.app-shell .message-actions button:focus-visible,
+.app-shell .message-thread__jump:focus-visible {
+  outline: 2px solid var(--shell-primary);
+  outline-offset: -2px;
+}
+
+/* ========================================
+   MOBILE WIDTH
+   ======================================== */
+
+@media (max-width: 700px) {
+  .app-shell .conversation-pane__header {
+    padding-top: 12px;
+    padding-bottom: 8px;
+  }
+
+  .app-shell .new-conversation-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .app-shell .conversation-search {
+    min-height: 44px;
+  }
+
+  .app-shell .conversation-search input,
+  .app-shell .user-discovery__input input,
+  .app-shell .files-search input,
+  .app-shell .message-composer textarea {
+    /*
+     * Avoid automatic input-focus zoom
+     * on mobile Safari.
+     */
+
+    font-size: 16px;
+  }
+
+  .app-shell .conversation-search button,
+  .app-shell .files-search button {
+    flex: 0 0 auto;
+
+    width: 36px;
+    height: 36px;
+  }
+
+  .app-shell .user-discovery {
+    max-height: 55%;
+  }
+
+  .app-shell .user-discovery__input,
+  .app-shell .user-discovery__input input,
+  .app-shell .user-discovery__submit {
+    min-height: 44px;
+  }
+
+  .app-shell .message-workspace__header {
+    min-height: 60px;
+
+    padding-block: 8px;
+  }
+
+  .app-shell .message-workspace__back {
+    flex: 0 0 auto;
+
+    width: 44px;
+    height: 44px;
+  }
+
+  .app-shell .message-composer__attach,
+  .app-shell .message-composer__send {
+    width: 44px;
+    height: 44px;
+  }
+
+  .app-shell .message-composer-region {
+    padding-bottom: 8px;
+  }
+}
+
+/* ========================================
+   TOUCH INPUT
+   ======================================== */
+
+@media (pointer: coarse) {
+  .app-shell .message-actions {
+    opacity: 1;
+  }
+
+  .app-shell .message-actions button,
+  .app-shell .composer-context > button,
+  .app-shell .inline-notice__dismiss {
+    width: 44px;
+    height: 44px;
+  }
+
+  .app-shell .message-thread__jump {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* ========================================
+   NARROW PHONE SCREENS
+   ======================================== */
+
+@media (max-width: 380px) {
+  .app-shell .conversation-item {
+    gap: 8px;
+
+    padding-inline: 9px;
+  }
+
+  .app-shell .conversation-avatar {
+    width: 36px;
+    height: 36px;
+  }
+
+  .app-shell .message-composer {
+    gap: 4px;
+
+    padding: 4px;
+  }
+
+  .app-shell .files-summary,
+  .app-shell .settings-storage-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-shell .files-item {
+    grid-template-columns:
+      auto
+      minmax(0, 1fr);
+
+    gap: 8px;
+  }
+
+  .app-shell .files-item__size {
+    grid-column: 2;
+
+    text-align: left;
+  }
+
+  .app-shell .settings-policy__limits > div {
+    flex-wrap: wrap;
+
+    gap: 4px 10px;
+  }
+}
+
+/* ========================================
+   SHORT VIEWPORT / OPEN KEYBOARD
+   ======================================== */
+
+.app-shell[data-compact-height='true'] {
+  --shell-topbar-height: 44px;
+  --shell-footer-height: 24px;
+}
+
+.app-shell[data-compact-height='true'] .shell-navigation {
+  min-height: 44px;
+}
+
+.app-shell[data-compact-height='true'] .shell-navigation__indicator {
+  bottom: 4px;
+}
+
+.app-shell[data-compact-height='true'] .shell-footer {
+  padding-block: 3px;
+}
+
+.app-shell[data-compact-height='true'] .conversation-pane__header {
+  padding-block: 4px;
+}
+
+.app-shell[data-compact-height='true'] .user-discovery {
+  max-height: 65%;
+
+  padding: 10px;
+}
+
+.app-shell[data-compact-height='true'] .message-workspace__header {
+  min-height: 52px;
+
+  padding-block: 5px;
+}
+
+.app-shell[data-compact-height='true'] .message-viewport {
+  padding-block: 10px;
+}
+
+/*
+ * Prevent large replies, attachments and
+ * notifications from consuming all available
+ * message history space.
+ */
+
+.app-shell[data-compact-height='true'] .message-composer-region {
+  max-height: 65%;
+
+  padding-bottom: 6px;
+
+  overflow-y: auto;
+
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.app-shell[data-compact-height='true'] .message-composer {
+  position: sticky;
+
+  bottom: 0;
+  z-index: 1;
+}
+
+.app-shell[data-compact-height='true'] .message-composer textarea {
+  max-height: 80px;
+}
+
+.app-shell[data-compact-height='true'] .message-composer__hint {
+  display: none;
+}
+
+.app-shell[data-compact-height='true'] .composer-context {
+  flex-shrink: 0;
+
+  padding: 6px;
+}
+
+.app-shell[data-compact-height='true'] .inline-notice {
+  flex-shrink: 0;
+}
+
+.app-shell[data-compact-height='true'] .files-workspace {
+  gap: 12px;
+
+  padding-block: 16px;
+}
+
+.app-shell[data-compact-height='true'] .settings-workspace {
+  padding-block: 16px;
+}
+
+.app-shell[data-compact-height='true'] .settings-workspace__header {
+  margin-bottom: 16px;
+}
+
+/* ========================================
+   EXTREMELY SHORT VIEWPORT
+   ======================================== */
+
+/*
+ * When the available area becomes too small,
+ * prefer scrolling the central workspace
+ * over making controls entirely inaccessible.
+ */
+
+.app-shell[data-very-short-height='true'] .shell-chat-page:not([hidden]) {
+  min-height: 220px;
+}
+
+.app-shell[data-very-short-height='true'] .shell-content {
+  overflow-y: auto;
+}
+
+/* ========================================
+   SAFE AREA INSETS
+   ======================================== */
+
+@supports (padding: env(safe-area-inset-bottom)) {
+  .app-shell .shell-footer {
+    padding-bottom: calc(5px + env(safe-area-inset-bottom, 0px));
+
+    padding-left: max(10px, env(safe-area-inset-left, 0px));
+
+    padding-right: max(10px, env(safe-area-inset-right, 0px));
+  }
+}

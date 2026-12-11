@@ -1,0 +1,162 @@
+/* ========================================
+   INTEGRATED PREVIEW ROOT
+   ======================================== */
+
+.flow-shell-root {
+  width: 100%;
+
+  min-width: 0;
+  min-height: 0;
+}
+
+/* ========================================
+   SURFACE TRANSFORMATION OVERLAYS
+   ======================================== */
+
+.shell-morph-overlay {
+  position: fixed;
+
+  top: 0;
+  left: 0;
+
+  z-index: 1200;
+
+  box-sizing: border-box;
+
+  margin: 0;
+  padding: 0;
+
+  border-style: solid;
+
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ========================================
+   APPLICATION ENTRY
+   ======================================== */
+
+.flow-shell-root.is-shell-entering .app-shell {
+  opacity: 0;
+
+  pointer-events: none;
+}
+
+/* ========================================
+   APPLICATION EXIT
+   ======================================== */
+
+/*
+ * Keep authentication geometry measurable
+ * while preventing the destination form
+ * from appearing before the overlays arrive.
+ */
+
+.landing.is-shell-returning {
+  opacity: 0;
+
+  pointer-events: none;
+}
+
+/* ========================================
+   PREVIEW LOGOUT CONTROL
+   ======================================== */
+
+.app-shell .shell-topbar__account {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+
+  gap: 10px;
+
+  min-width: 0;
+}
+
+.shell-preview-logout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  flex: 0 0 auto;
+
+  gap: 6px;
+
+  min-height: 36px;
+
+  padding: 7px 10px;
+
+  border: 1px solid var(--shell-border);
+  border-radius: 6px;
+
+  color: var(--shell-text-secondary);
+  background: transparent;
+
+  font: inherit;
+  font-size: 0.75rem;
+
+  cursor: pointer;
+
+  transition:
+    color 150ms ease,
+    background 150ms ease,
+    border-color 150ms ease;
+}
+
+.shell-preview-logout:hover {
+  color: var(--shell-primary);
+  background: var(--shell-elevated);
+
+  border-color: var(--shell-primary-border);
+}
+
+.shell-preview-logout:focus-visible {
+  outline: 2px solid var(--shell-primary);
+  outline-offset: -2px;
+}
+
+.shell-preview-logout svg {
+  flex-shrink: 0;
+}
+
+/* ========================================
+   COMPACT TOPBAR
+   ======================================== */
+
+@media (max-width: 1000px) {
+  .shell-preview-logout {
+    width: 36px;
+
+    padding: 0;
+  }
+
+  .shell-preview-logout__label {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .app-shell .shell-topbar__account {
+    gap: 6px;
+  }
+
+  .shell-preview-logout {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 380px) {
+  .shell-topbar__account:has(.shell-preview-logout) .shell-account-button__username {
+    display: none;
+  }
+}
+
+/* ========================================
+   REDUCED MOTION
+   ======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-preview-logout {
+    transition: none;
+  }
+}

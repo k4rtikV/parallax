@@ -1,0 +1,137 @@
+/* ========================================
+   NEW CONVERSATION PLUS SYMBOL
+   ======================================== */
+
+.new-conversation-plus {
+  position: relative;
+
+  display: block;
+
+  width: 20px;
+  height: 20px;
+
+  pointer-events: none;
+}
+
+.new-conversation-plus__vertical,
+.new-conversation-plus__horizontal {
+  position: absolute;
+
+  top: 50%;
+  left: 50%;
+
+  display: block;
+
+  transform: translate(-50%, -50%);
+
+  border: 0;
+  border-radius: 0;
+
+  background: var(--shell-primary);
+}
+
+.new-conversation-plus__vertical {
+  width: 3px;
+  height: 18px;
+}
+
+.new-conversation-plus__horizontal {
+  width: 18px;
+  height: 3px;
+}
+
+/* ========================================
+   CONVERSATION ANIMATION OVERLAYS
+   ======================================== */
+
+.conversation-morph-overlay {
+  position: fixed;
+
+  top: 0;
+  left: 0;
+
+  z-index: 1000;
+
+  box-sizing: border-box;
+
+  margin: 0;
+  padding: 0;
+
+  border-style: solid;
+
+  transform-origin: center;
+
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ========================================
+   REMOVE DUPLICATE INPUT FOCUS OUTLINES
+   ======================================== */
+
+.app-shell .chat-workspace .conversation-search input:focus,
+.app-shell .chat-workspace .conversation-search input:focus-visible,
+.app-shell .chat-workspace .user-discovery__input input:focus,
+.app-shell .chat-workspace .user-discovery__input input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* ========================================
+   CONVERSATION SEARCH FOCUS
+   ======================================== */
+
+.chat-workspace .conversation-search {
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.chat-workspace .conversation-search:focus-within {
+  border-color: var(--shell-primary);
+
+  box-shadow: inset 0 0 0 1px var(--shell-primary);
+}
+
+/* ========================================
+   USER DISCOVERY INPUT FOCUS
+   ======================================== */
+
+.chat-workspace .user-discovery__outline {
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.chat-workspace .user-discovery__input:focus-within .user-discovery__outline {
+  border-color: var(--shell-primary);
+
+  box-shadow: inset 0 0 0 1px var(--shell-primary);
+}
+
+/* ========================================
+   INVALID DISCOVERY USERNAME
+   ======================================== */
+
+.chat-workspace .user-discovery__input:has(input[aria-invalid='true']) .user-discovery__outline {
+  border-color: #f87171;
+}
+
+.chat-workspace
+  .user-discovery__input:focus-within:has(input[aria-invalid='true'])
+  .user-discovery__outline {
+  border-color: #f87171;
+
+  box-shadow: inset 0 0 0 1px #f87171;
+}
+
+/* ========================================
+   REDUCED MOTION
+   ======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-workspace .conversation-search,
+  .chat-workspace .user-discovery__outline {
+    transition: none;
+  }
+}
