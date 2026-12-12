@@ -12,15 +12,18 @@
     "start": "npm run start --workspace @parallax/server",
     "lint": "npm run lint:client && npm run lint:server",
     "lint:client": "npm run lint --workspace @parallax/client",
-    "lint:server": "oxlint server/src server/tests shared",
+    "lint:server": "oxlint server/src server/tests server/scripts shared",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "audit": "npm audit",
-    "check": "npm run lint && npm run format:check && npm run test:auth && npm run test:attachments && npm run test:models && npm run build",
+    "check": "npm run lint && npm run format:check && npm run test:auth && npm run test:attachments && npm run test:models && npm run test:passwords && npm run build",
     "test:auth": "node --test shared/tests/auth.test.js",
     "test:attachments": "node --test client/tests/attachmentIndex.test.js",
     "test:models": "node --test server/tests/user.test.js",
-    "test:db": "node --env-file=server/.env --test server/tests/user.integration.test.js"
+    "test:db": "node --env-file=server/.env --test server/tests/user.integration.test.js",
+    "test:passwords": "node --test server/tests/password.test.js",
+    "test:registration": "node --env-file=server/.env --test server/tests/registration.integration.test.js",
+    "benchmark:password": "node server/scripts/benchmarkPassword.js"
   },
   "workspaces": [
     "client",
