@@ -8,6 +8,7 @@
     "start": "node src/index.js"
   },
   "dependencies": {
+    "@parallax/shared": "0.1.0",
     "express": "^5.3.0",
     "mongoose": "^9.13.3"
   }

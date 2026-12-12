@@ -1,6 +1,22 @@
 import mongoose from 'mongoose';
 
+import User from '../models/User.js';
+
 mongoose.set('bufferCommands', false);
+
+/* ========================================
+   DATABASE INDEX INITIALIZATION
+   ======================================== */
+
+async function initializeDatabaseIndexes() {
+  await User.createIndexes();
+
+  console.log('Database indexes initialized successfully.');
+}
+
+/* ========================================
+   DATABASE CONNECTION
+   ======================================== */
 
 export async function connectDatabase() {
   const uri = process.env.MONGODB_URI;
@@ -10,23 +26,54 @@ export async function connectDatabase() {
     throw new Error('Missing MongoDB configuration.');
   }
 
-  await mongoose.connect(uri, {
-    dbName,
-    maxPoolSize: 10,
-    minPoolSize: 0,
-    serverSelectionTimeoutMS: 10000,
-  });
+  try {
+    await mongoose.connect(uri, {
+      dbName,
 
-  console.log('MongoDB connected successfully.');
+      maxPoolSize: 10,
+
+      minPoolSize: 0,
+
+      serverSelectionTimeoutMS: 10000,
+
+      autoIndex: false,
+
+      autoCreate: false,
+    });
+
+    console.log('MongoDB connected successfully.');
+
+    await initializeDatabaseIndexes();
+  } catch (error) {
+    try {
+      await mongoose.disconnect();
+    } catch {
+      console.error('MongoDB cleanup failed.');
+    }
+
+    throw error;
+  }
 }
+
+/* ========================================
+   DATABASE DISCONNECTION
+   ======================================== */
 
 export async function disconnectDatabase() {
   await mongoose.disconnect();
 }
 
+/* ========================================
+   CONNECTION STATUS
+   ======================================== */
+
 export function isDatabaseConnected() {
   return mongoose.connection.readyState === 1;
 }
+
+/* ========================================
+   CONNECTION LIFECYCLE EVENTS
+   ======================================== */
 
 mongoose.connection.on('disconnected', () => {
   console.warn('MongoDB disconnected.');
