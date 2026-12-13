@@ -8,9 +8,29 @@ const TOKEN_BYTES = 32;
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
+/*
+ * Local development only.
+ * Production must use HTTPS and Secure cookies.
+ */
+
+const COOKIE_OPTIONS = Object.freeze({
+  httpOnly: true,
+  secure: false,
+  sameSite: 'strict',
+  path: '/',
+});
+
+/* ========================================
+   TOKEN GENERATION
+   ======================================== */
+
 export function createSessionToken() {
   return randomBytes(TOKEN_BYTES).toString('base64url');
 }
+
+/* ========================================
+   TOKEN VALIDATION AND HASHING
+   ======================================== */
 
 export function hashSessionToken(token) {
   if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) {
@@ -26,9 +46,9 @@ export function hashSessionToken(token) {
   return createHash('sha256').update(token, 'ascii').digest('hex');
 }
 
-/* Read only our specific cookie.
- * Reject ambiguous duplicate cookie names.
- */
+/* ========================================
+   COOKIE EXTRACTION
+   ======================================== */
 
 export function readSessionToken(req) {
   const header = req.headers.cookie;
@@ -60,16 +80,32 @@ export function readSessionToken(req) {
   return hashSessionToken(token) ? token : null;
 }
 
-/* Development-only cookie configuration.
- * Production will require HTTPS and Secure.
- */
+/* ========================================
+   ISSUE AUTHENTICATION COOKIE
+   ======================================== */
 
 export function setSessionCookie(res, token) {
-  res.cookie(SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: false,
-    sameSite: 'strict',
-    path: '/',
-    maxAge: SESSION_POLICY.absoluteLifetimeMs,
-  });
+  res.cookie(
+    SESSION_COOKIE_NAME,
+
+    token,
+
+    {
+      ...COOKIE_OPTIONS,
+
+      maxAge: SESSION_POLICY.absoluteLifetimeMs,
+    },
+  );
+}
+
+/* ========================================
+   CLEAR AUTHENTICATION COOKIE
+   ======================================== */
+
+export function clearSessionCookie(res) {
+  res.clearCookie(
+    SESSION_COOKIE_NAME,
+
+    COOKIE_OPTIONS,
+  );
 }

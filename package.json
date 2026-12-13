@@ -25,7 +25,8 @@
     "test:registration": "node --env-file=server/.env --test server/tests/registration.integration.test.js",
     "benchmark:password": "node server/scripts/benchmarkPassword.js",
     "test:sessions": "node --test server/tests/session.test.js",
-    "test:login": "node --env-file=server/.env --test server/tests/login.integration.test.js"
+    "test:login": "node --env-file=server/.env --test server/tests/login.integration.test.js",
+    "test:lifecycle": "node --env-file=server/.env --test server/tests/sessionLifecycle.integration.test.js"
   },
   "workspaces": [
     "client",
