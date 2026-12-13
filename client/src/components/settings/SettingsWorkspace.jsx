@@ -4,17 +4,29 @@ import { summarizeAttachments } from '../../utils/attachmentIndex.js';
 
 import { formatFileSize } from '../../utils/messageUtils.js';
 
+import DeviceSessions from './DeviceSessions.jsx';
+
 import './SettingsWorkspace.css';
 
 const SECTIONS = [
   { id: 'account', label: 'Account' },
+
   { id: 'security', label: 'Privacy & security' },
+
   { id: 'devices', label: 'Devices' },
+
   { id: 'storage', label: 'Storage' },
+
   { id: 'appearance', label: 'Appearance' },
+
   { id: 'motion', label: 'Motion' },
+
   { id: 'about', label: 'About' },
 ];
+
+/* ========================================
+   SHARED SETTINGS COMPONENTS
+   ======================================== */
 
 function SettingsSection({ title, description, children }) {
   return (
@@ -85,11 +97,17 @@ function AccountSettings({ account, preview }) {
       {!preview && account.createdAt && (
         <SettingsRow title="Member since">
           <Value>
-            {new Intl.DateTimeFormat(undefined, {
-              day: 'numeric',
-              month: 'long',
-              year: 'numeric',
-            }).format(new Date(account.createdAt))}
+            {new Intl.DateTimeFormat(
+              undefined,
+
+              {
+                day: 'numeric',
+
+                month: 'long',
+
+                year: 'numeric',
+              },
+            ).format(new Date(account.createdAt))}
           </Value>
         </SettingsRow>
       )}
@@ -179,41 +197,47 @@ function SecuritySettings({ preview }) {
 }
 
 /* ========================================
-   DEVICES
+   LIVE DEVICES AND SESSION MANAGEMENT
    ======================================== */
 
-function DeviceSettings({ preview }) {
+function DeviceSettings({
+  preview,
+  active,
+  sessionId,
+  sessionRevision,
+  sessionBusy,
+  onSessionAction,
+  onSessionInvalidated,
+}) {
   return (
-    <SettingsSection title="Devices" description="Review devices and authenticated sessions.">
+    <SettingsSection title="Devices" description="Review and manage your authenticated sessions.">
+      {preview ? (
+        <>
+          <SettingsRow title="Current session">
+            <Availability>Unauthenticated</Availability>
+          </SettingsRow>
+
+          <SettingsNote>
+            The standalone development preview has no authenticated sessions.
+          </SettingsNote>
+        </>
+      ) : (
+        <DeviceSessions
+          active={active}
+          sessionId={sessionId}
+          sessionRevision={sessionRevision}
+          busy={sessionBusy}
+          onSessionAction={onSessionAction}
+          onSessionInvalidated={onSessionInvalidated}
+        />
+      )}
+
       <SettingsRow
-        title="Current session"
-        description={
-          preview ? 'Standalone development preview.' : 'This browser has an authenticated session.'
-        }
+        title="Cryptographic device verification"
+        description="Verify device identities for end-to-end encryption."
       >
-        <Value>{preview ? 'Unauthenticated' : 'Authenticated'}</Value>
+        <Availability>Pending</Availability>
       </SettingsRow>
-
-      <SettingsRow title="Active sessions" description="View other authenticated sessions.">
-        <Availability>UI pending</Availability>
-      </SettingsRow>
-
-      <SettingsRow
-        title="Device verification"
-        description="Verify device cryptographic identities."
-      >
-        <Availability />
-      </SettingsRow>
-
-      <SettingsRow title="Session revocation" description="Remotely revoke authenticated sessions.">
-        <Availability>UI pending</Availability>
-      </SettingsRow>
-
-      <SettingsNote>
-        {preview
-          ? 'The preview has no authenticated sessions.'
-          : 'Session-management APIs are implemented. Their controls will be connected in the next increment.'}
-      </SettingsNote>
     </SettingsSection>
   );
 }
@@ -236,13 +260,17 @@ function StorageSettings({ attachments, preview }) {
       <div className="settings-storage-summary">
         <div>
           <span>Uploaded attachment references</span>
+
           <strong>{formatFileSize(uploaded.bytes)}</strong>
+
           <small>{uploaded.count} files</small>
         </div>
 
         <div>
           <span>Received attachment references</span>
+
           <strong>{formatFileSize(received.bytes)}</strong>
+
           <small>{received.count} files</small>
         </div>
       </div>
@@ -290,21 +318,25 @@ function StorageSettings({ attachments, preview }) {
         <dl className="settings-policy__limits">
           <div>
             <dt>Warning threshold</dt>
+
             <dd>6 GB</dd>
           </div>
 
           <div>
             <dt>Conditional cleanup threshold</dt>
+
             <dd>7 GB</dd>
           </div>
 
           <div>
             <dt>Upload cutoff</dt>
+
             <dd>8 GB</dd>
           </div>
 
           <div>
             <dt>Resume threshold</dt>
+
             <dd>Below 6 GB</dd>
           </div>
         </dl>
@@ -337,22 +369,33 @@ function AppearanceSettings() {
   const palette = [
     {
       id: 'background',
+
       label: 'Background',
+
       value: '#09090C',
     },
+
     {
       id: 'surface',
+
       label: 'Surface',
+
       value: '#111116',
     },
+
     {
       id: 'accent',
+
       label: 'Accent',
+
       value: '#A99BFA',
     },
+
     {
       id: 'text',
+
       label: 'Text',
+
       value: '#EEEEEF',
     },
   ];
@@ -369,6 +412,7 @@ function AppearanceSettings() {
             <span className={`settings-swatch settings-swatch--${item.id}`} />
 
             <strong>{item.label}</strong>
+
             <small>{item.value}</small>
           </div>
         ))}
@@ -479,33 +523,70 @@ function AboutSettings({ version, preview }) {
 
 function SettingsWorkspace({
   account,
+
   version,
+
   attachments,
+
   motionPreference,
+
   motionEnabled,
+
   systemReducedMotion,
+
   onMotionPreferenceChange,
+
   preview = false,
+
+  active = true,
+
+  sessionId = null,
+
+  sessionRevision = 0,
+
+  sessionBusy = false,
+
+  onSessionAction,
+
+  onSessionInvalidated,
 }) {
   const [section, setSection] = useState('account');
 
   let content;
 
+  /* ========================================
+     ACTIVE SETTINGS SECTION
+     ======================================== */
+
   switch (section) {
     case 'security':
       content = <SecuritySettings preview={preview} />;
+
       break;
 
     case 'devices':
-      content = <DeviceSettings preview={preview} />;
+      content = (
+        <DeviceSettings
+          preview={preview}
+          active={active}
+          sessionId={sessionId}
+          sessionRevision={sessionRevision}
+          sessionBusy={sessionBusy}
+          onSessionAction={onSessionAction}
+          onSessionInvalidated={onSessionInvalidated}
+        />
+      );
+
       break;
 
     case 'storage':
       content = <StorageSettings attachments={attachments} preview={preview} />;
+
       break;
 
     case 'appearance':
       content = <AppearanceSettings />;
+
       break;
 
     case 'motion':
@@ -517,15 +598,21 @@ function SettingsWorkspace({
           onMotionPreferenceChange={onMotionPreferenceChange}
         />
       );
+
       break;
 
     case 'about':
       content = <AboutSettings version={version} preview={preview} />;
+
       break;
 
     default:
       content = <AccountSettings account={account} preview={preview} />;
   }
+
+  /* ========================================
+     SETTINGS INTERFACE
+     ======================================== */
 
   return (
     <section className="settings-workspace" aria-labelledby="settings-heading">

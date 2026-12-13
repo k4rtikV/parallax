@@ -8,7 +8,18 @@ import AppShell from './components/shell/AppShell.jsx';
 
 import AuthFlowContext from './context/AuthFlowContext.js';
 
-import { getIdentity, loginAccount, signupAccount, logoutAccount } from './api/authApi.js';
+import {
+  AuthApiError,
+  getIdentity,
+  loginAccount,
+  signupAccount,
+  logoutAccount,
+  logoutAllSessions,
+  revokeSession,
+  ensureCurrentIdentity,
+} from './api/authApi.js';
+
+import { runSessionMutation, subscribeSessionChanges } from './utils/sessionSync.js';
 
 import {
   canAnimate,
@@ -28,25 +39,38 @@ import './utils/wordmarkReturn.css';
 
 function App() {
   const [screen, setScreen] = useState('checking');
+
   const [identity, setIdentity] = useState(null);
 
   const [sessionError, setSessionError] = useState('');
-  const [logoutError, setLogoutError] = useState('');
+
+  const [logoutError, setLogoutError] = useState(null);
+
+  const [sessionRevision, setSessionRevision] = useState(0);
 
   const [loggingOut, setLoggingOut] = useState(false);
+
   const [enteringShell, setEnteringShell] = useState(false);
+
   const [returningWordmark, setReturningWordmark] = useState(false);
 
   const [motionPreference, setMotionPreference] = useState('system');
 
   const mainRef = useRef(null);
+
   const shellRootRef = useRef(null);
+
   const landingWordmarkRef = useRef(null);
 
   const mountedRef = useRef(false);
+
   const transitionLock = useRef(false);
+
   const shellMotionRef = useRef(null);
+
   const identityRequestRef = useRef(null);
+
+  const pendingSessionSync = useRef(false);
 
   /* ========================================
      CANCEL OBSOLETE SESSION CHECKS
@@ -81,10 +105,30 @@ function App() {
       }
 
       setIdentity(nextIdentity);
-      setSessionError('');
-      setLogoutError('');
 
-      setScreen(nextIdentity ? 'shell' : 'landing');
+      setSessionError('');
+
+      if (!nextIdentity) {
+        setLogoutError(null);
+      }
+
+      setScreen((currentScreen) => {
+        if (nextIdentity) {
+          return 'shell';
+        }
+
+        /*
+         * Do not discard an authentication form
+         * merely because another signed-out tab
+         * attempted to authenticate.
+         */
+
+        if (currentScreen === 'login' || currentScreen === 'signup') {
+          return currentScreen;
+        }
+
+        return 'landing';
+      });
     } catch (error) {
       if (
         !mountedRef.current ||
@@ -95,8 +139,11 @@ function App() {
       }
 
       /*
-       * A connection failure is not proof of logout.
-       * Hide the shell until identity can be verified.
+       * A connection failure is not proof
+       * that the account has logged out.
+       *
+       * Hide the shell until the session
+       * can be verified again.
        */
 
       setIdentity(null);
@@ -110,6 +157,36 @@ function App() {
       }
     }
   }, []);
+
+  /* ========================================
+     CROSS-TAB SESSION SYNCHRONIZATION
+     ======================================== */
+
+  const requestSessionSync = useCallback(() => {
+    if (!mountedRef.current) {
+      return;
+    }
+
+    if (transitionLock.current) {
+      pendingSessionSync.current = true;
+
+      return;
+    }
+
+    pendingSessionSync.current = false;
+
+    cancelIdentityCheck();
+
+    void checkSession();
+  }, [cancelIdentityCheck, checkSession]);
+
+  function releaseTransition() {
+    transitionLock.current = false;
+
+    if (mountedRef.current && pendingSessionSync.current) {
+      requestSessionSync();
+    }
+  }
 
   /* ========================================
      APPLICATION LIFECYCLE
@@ -126,15 +203,26 @@ function App() {
       cancelIdentityCheck();
 
       shellMotionRef.current?.cancel();
+
       shellMotionRef.current = null;
     };
   }, [checkSession, cancelIdentityCheck]);
 
-  /*
-   * Retain the existing shell document layout.
-   * This CSS class is a layout marker, not an
-   * authentication or preview-access flag.
-   */
+  /* ========================================
+     SUBSCRIBE TO CROSS-TAB AUTH EVENTS
+     ======================================== */
+
+  useEffect(() => {
+    return subscribeSessionChanges(() => {
+      setSessionRevision((current) => current + 1);
+
+      requestSessionSync();
+    });
+  }, [requestSessionSync]);
+
+  /* ========================================
+     DOCUMENT LAYOUT
+     ======================================== */
 
   useLayoutEffect(() => {
     document.body.classList.toggle('shell-preview-page', screen === 'shell');
@@ -149,7 +237,9 @@ function App() {
      ======================================== */
 
   useEffect(() => {
-    if (screen !== 'shell') return;
+    if (screen !== 'shell') {
+      return;
+    }
 
     function revalidate() {
       if (document.visibilityState === 'visible') {
@@ -183,28 +273,31 @@ function App() {
 
     const expiresAt = Math.min(
       Date.parse(identity.session.expiresAt),
+
       Date.parse(identity.session.absoluteExpiresAt),
     );
 
     const delay = Math.max(0, expiresAt - Date.now());
 
     /*
-     * Do not send periodic keepalive requests.
-     *
-     * At the last known expiration boundary,
-     * hide the shell until the server verifies
-     * whether the session remains valid.
+     * Browser timers cannot safely represent
+     * delays greater than 2^31 - 1 ms.
      */
 
-    const timeout = window.setTimeout(() => {
-      cancelIdentityCheck();
+    const maximumDelay = 2147483647;
 
-      setIdentity(null);
+    const timeout = window.setTimeout(
+      () => {
+        cancelIdentityCheck();
 
-      setSessionError('Your session needs to be verified again.');
+        setIdentity(null);
 
-      setScreen('unavailable');
-    }, delay);
+        setSessionError('Your session needs to be verified again.');
+
+        setScreen('unavailable');
+      },
+      Math.min(delay, maximumDelay),
+    );
 
     return () => {
       window.clearTimeout(timeout);
@@ -232,7 +325,9 @@ function App() {
   function getBrandElements() {
     const main = mainRef.current;
 
-    if (!main) return [];
+    if (!main) {
+      return [];
+    }
 
     const activeFace = main.querySelector('.auth-cube__face.is-active');
 
@@ -240,6 +335,7 @@ function App() {
 
     return [
       scope.querySelector('.brand-glyph--first'),
+
       scope.querySelector('.brand-glyph--second'),
 
       activeFace
@@ -248,6 +344,10 @@ function App() {
     ];
   }
 
+  /* ========================================
+     TRANSITION HELPERS
+     ======================================== */
+
   function updateScreen(nextScreen) {
     flushSync(() => {
       setScreen(nextScreen);
@@ -255,11 +355,15 @@ function App() {
   }
 
   function focusLanding() {
-    document.getElementById('landing-login')?.focus({ preventScroll: true });
+    document.getElementById('landing-login')?.focus({
+      preventScroll: true,
+    });
   }
 
   async function runMotion(motion) {
-    if (!motion) return;
+    if (!motion) {
+      return;
+    }
 
     shellMotionRef.current = motion;
 
@@ -285,9 +389,17 @@ function App() {
 
     const main = mainRef.current;
 
-    if (!main) return;
+    if (!main) {
+      return;
+    }
 
     transitionLock.current = true;
+
+    if (identityRequestRef.current) {
+      pendingSessionSync.current = true;
+
+      cancelIdentityCheck();
+    }
 
     try {
       const isBrandTransition = screen === 'landing' || nextScreen === 'landing';
@@ -303,12 +415,14 @@ function App() {
         main.querySelector('.auth-cube__face.is-active form')?.reset();
 
         updateScreen(nextScreen);
+
         return;
       }
 
       if (isBrandTransition) {
         if (!sourceSnapshots) {
           updateScreen(nextScreen);
+
           return;
         }
 
@@ -319,16 +433,30 @@ function App() {
         const targets = getBrandElements();
 
         if (targets.length === 3 && targets.every(Boolean)) {
-          await morphBrandGlyphs(sourceSnapshots, targets, nextScreen === 'landing');
+          await morphBrandGlyphs(
+            sourceSnapshots,
+
+            targets,
+
+            nextScreen === 'landing',
+          );
         }
       } else {
         const cube = main.querySelector('.auth-cube');
 
         if (cube) {
-          await rotateAuthCube(cube, screen, nextScreen);
+          await rotateAuthCube(
+            cube,
+
+            screen,
+
+            nextScreen,
+          );
         }
 
-        if (!mountedRef.current) return;
+        if (!mountedRef.current) {
+          return;
+        }
 
         main.querySelector('.auth-cube__face.is-active form')?.reset();
 
@@ -343,7 +471,7 @@ function App() {
 
       main.inert = false;
 
-      transitionLock.current = false;
+      releaseTransition();
 
       if (mountedRef.current) {
         const targetId =
@@ -353,7 +481,9 @@ function App() {
               : 'landing-login'
             : `${nextScreen}-heading`;
 
-        document.getElementById(targetId)?.focus({ preventScroll: true });
+        document.getElementById(targetId)?.focus({
+          preventScroll: true,
+        });
       }
     }
   }
@@ -373,14 +503,38 @@ function App() {
 
     try {
       /*
-       * No UI transition until the backend
-       * confirms an authenticated identity.
+       * Serialize cooperating browser tabs
+       * before establishing a session.
        */
 
-      const nextIdentity =
-        mode === 'signup' ? await signupAccount(credentials) : await loginAccount(credentials);
+      const nextIdentity = await runSessionMutation(async () => {
+        const existing = await getIdentity();
 
-      if (!mountedRef.current) return;
+        if (existing) {
+          pendingSessionSync.current = true;
+
+          throw new AuthApiError(
+            409,
+
+            'SESSION_CHANGED',
+
+            'This browser already has an authenticated session.',
+          );
+        }
+
+        /*
+         * Discard an inaccessible or expired
+         * cookie before signing in again.
+         */
+
+        await logoutAccount();
+
+        return mode === 'signup' ? signupAccount(credentials) : loginAccount(credentials);
+      });
+
+      if (!mountedRef.current) {
+        return;
+      }
 
       let sources = null;
 
@@ -391,7 +545,7 @@ function App() {
       } catch {
         /*
          * Decorative geometry failures must
-         * not invalidate a successful login.
+         * not invalidate successful login.
          */
       }
 
@@ -405,17 +559,21 @@ function App() {
 
       flushSync(() => {
         setIdentity(nextIdentity);
+
         setSessionError('');
-        setLogoutError('');
+
+        setLogoutError(null);
+
         setReturningWordmark(false);
+
         setEnteringShell(Boolean(sources));
+
         setScreen('shell');
       });
 
-      /*
-       * No composer exists for an account
-       * without conversations.
-       */
+      /* ====================================
+         AUTHENTICATION TO SHELL TRANSITION
+         ==================================== */
 
       try {
         const root = shellRootRef.current;
@@ -423,17 +581,24 @@ function App() {
         if (sources && root) {
           const destinations = captureShellSurfaces([
             root.querySelector('.shell-topbar'),
+
             root.querySelector('.shell-footer'),
           ]);
 
           if (destinations) {
-            await runMotion(morphShellSurfaces(sources, destinations));
+            await runMotion(
+              morphShellSurfaces(
+                sources,
+
+                destinations,
+              ),
+            );
           }
         }
       } catch {
         /*
          * Keep the confirmed account open
-         * even when animation is interrupted.
+         * even when motion is interrupted.
          */
       }
 
@@ -444,58 +609,149 @@ function App() {
 
         shellRootRef.current
           ?.querySelector('.shell-navigation__button[aria-current="page"]')
-          ?.focus({ preventScroll: true });
+          ?.focus({
+            preventScroll: true,
+          });
       }
-    } finally {
-      transitionLock.current = false;
+    } catch (error) {
+      /*
+       * A failed HTTP response does not always
+       * mean the server failed to create
+       * a session. Reconcile ambiguous results.
+       */
 
+      if (
+        error.code === 'NETWORK_ERROR' ||
+        error.code === 'SESSION_NOT_CONFIRMED' ||
+        error.code === 'INVALID_RESPONSE' ||
+        error.code === 'ACCOUNT_CREATED_LOGIN_FAILED'
+      ) {
+        pendingSessionSync.current = true;
+      }
+
+      throw error;
+    } finally {
       if (mountedRef.current) {
         setEnteringShell(false);
       }
+
+      releaseTransition();
     }
   }
 
   /* ========================================
-     REAL LOGOUT
+     AUTHENTICATED SESSION MANAGEMENT
      ======================================== */
 
-  async function exitSession() {
-    if (transitionLock.current || screen !== 'shell') {
-      return;
+  async function manageSession(kind, sessionId = null) {
+    if (transitionLock.current || screen !== 'shell' || !identity) {
+      return false;
     }
+
+    if (kind !== 'logout' && kind !== 'logout-all' && kind !== 'revoke') {
+      return false;
+    }
+
+    const expectedIdentity = identity;
+
+    const shouldExit =
+      kind === 'logout' || kind === 'logout-all' || sessionId === identity.session.id;
 
     transitionLock.current = true;
 
     cancelIdentityCheck();
 
     setLoggingOut(true);
-    setLogoutError('');
+
+    setLogoutError(null);
+
+    /* ====================================
+       AUTHORITATIVE SERVER OPERATION
+       ==================================== */
 
     try {
-      /*
-       * Revoke the server session first.
-       *
-       * If revocation fails, do not falsely
-       * claim that the user has logged out.
-       */
+      await runSessionMutation(async () => {
+        /*
+         * Confirm that the cookie has not
+         * changed while waiting for another tab.
+         */
 
-      await logoutAccount();
+        await ensureCurrentIdentity(expectedIdentity);
+
+        switch (kind) {
+          case 'logout':
+            await logoutAccount();
+
+            break;
+
+          case 'logout-all':
+            await logoutAllSessions();
+
+            break;
+
+          case 'revoke': {
+            const result = await revokeSession(sessionId);
+
+            if (result.currentSessionRevoked !== shouldExit) {
+              throw new AuthApiError(
+                409,
+
+                'SESSION_CHANGED',
+
+                'The session changed during revocation.',
+              );
+            }
+
+            break;
+          }
+
+          default:
+            break;
+        }
+      });
     } catch (error) {
       if (mountedRef.current) {
-        setLogoutError(error.message || 'Logout could not be confirmed.');
+        setLogoutError({
+          sessionId: expectedIdentity.session.id,
+
+          message: error.message || 'The session operation could not be confirmed.',
+        });
 
         setLoggingOut(false);
+
+        pendingSessionSync.current = true;
       }
 
-      transitionLock.current = false;
+      releaseTransition();
 
-      return;
+      return false;
+    }
+
+    /* ====================================
+       ANOTHER SESSION WAS REVOKED
+       ==================================== */
+
+    if (!shouldExit) {
+      if (mountedRef.current) {
+        setLoggingOut(false);
+
+        setSessionRevision((current) => current + 1);
+      }
+
+      releaseTransition();
+
+      return true;
     }
 
     if (!mountedRef.current) {
-      transitionLock.current = false;
-      return;
+      releaseTransition();
+
+      return true;
     }
+
+    /* ====================================
+       CURRENT SESSION HAS BEEN REVOKED
+       ==================================== */
 
     try {
       const root = shellRootRef.current;
@@ -515,43 +771,59 @@ function App() {
       }
 
       /*
-       * Authentication has been revoked.
-       * Unmount all account-local UI state.
+       * Server-side revocation is confirmed.
+       * Unmount all account-local interface state.
        */
 
       flushSync(() => {
         setIdentity(null);
+
         setEnteringShell(false);
+
         setReturningWordmark(Boolean(source));
+
         setScreen('landing');
       });
 
       if (source) {
-        await runMotion(animateWordmarkReturn(source, landingWordmarkRef.current));
+        await runMotion(
+          animateWordmarkReturn(
+            source,
+
+            landingWordmarkRef.current,
+          ),
+        );
       }
     } catch {
       /*
-       * Logout has already succeeded.
-       * Animation failure is harmless.
+       * Animation failure must not prevent
+       * a confirmed logout.
        */
     } finally {
       shellMotionRef.current?.cancel();
+
       shellMotionRef.current = null;
 
       if (mountedRef.current) {
         flushSync(() => {
           setIdentity(null);
+
           setLoggingOut(false);
+
           setEnteringShell(false);
+
           setReturningWordmark(false);
+
           setScreen('landing');
         });
 
         focusLanding();
       }
 
-      transitionLock.current = false;
+      releaseTransition();
     }
+
+    return true;
   }
 
   /* ========================================
@@ -572,6 +844,7 @@ function App() {
               className="auth-button auth-button--secondary"
               onClick={() => {
                 setScreen('checking');
+
                 void checkSession();
               }}
             >
@@ -599,12 +872,16 @@ function App() {
         <AppShell
           key={`${identity.user.id}:${identity.session.id}`}
           account={identity.user}
+          sessionId={identity.session.id}
+          sessionRevision={sessionRevision}
           motionPreference={motionPreference}
           onMotionPreferenceChange={updateMotionPreference}
-          onLogout={exitSession}
+          onLogout={() => manageSession('logout')}
+          onSessionAction={manageSession}
+          onSessionInvalidated={requestSessionSync}
           logoutPending={loggingOut}
-          logoutError={logoutError}
-          onDismissLogoutError={() => setLogoutError('')}
+          logoutError={logoutError?.sessionId === identity.session.id ? logoutError.message : ''}
+          onDismissLogoutError={() => setLogoutError(null)}
         />
       </div>
     );

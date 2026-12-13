@@ -25,6 +25,10 @@ const APP_VERSION = '0.1.0';
 
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
+/* ========================================
+   SYSTEM MOTION PREFERENCE
+   ======================================== */
+
 function subscribeToSystemMotion(callback) {
   const media = window.matchMedia(MOTION_QUERY);
 
@@ -69,16 +73,17 @@ function LogoutButton({ onLogout, pending }) {
         aria-hidden="true"
       >
         <path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5" />
+
         <path d="M9 12h11m-5-5 5 5-5 5" />
       </svg>
 
-      <span className="shell-preview-logout__label">{pending ? 'Logging out…' : 'Log out'}</span>
+      <span className="shell-preview-logout__label">{pending ? 'Working…' : 'Log out'}</span>
     </button>
   );
 }
 
 /* ========================================
-   TOPBAR
+   APPLICATION TOPBAR
    ======================================== */
 
 function AppTopbar({ activePage, account, onNavigate, onLogout, logoutPending }) {
@@ -192,6 +197,7 @@ function EmptyChatWorkspace() {
             aria-hidden="true"
           >
             <path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9.5 9.5 0 0 1-4-.9L3 21l1.9-5a8.4 8.4 0 0 1-1-4.5A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z" />
+
             <path d="M8 11h8M8 14h5" />
           </svg>
 
@@ -207,7 +213,7 @@ function EmptyChatWorkspace() {
 }
 
 /* ========================================
-   FOOTER
+   APPLICATION FOOTER
    ======================================== */
 
 function AppFooter({ version, preview }) {
@@ -217,6 +223,7 @@ function AppFooter({ version, preview }) {
         <span
           className={[
             'shell-footer__status-dot',
+
             preview ? '' : 'shell-footer__status-dot--authenticated',
           ]
             .filter(Boolean)
@@ -243,11 +250,19 @@ function AppShell({
 
   preview = null,
 
+  sessionId = null,
+
+  sessionRevision = 0,
+
   motionPreference: controlledMotionPreference,
 
   onMotionPreferenceChange,
 
   onLogout = null,
+
+  onSessionAction,
+
+  onSessionInvalidated,
 
   logoutPending = false,
 
@@ -273,38 +288,56 @@ function AppShell({
 
   const systemReducedMotion = useSyncExternalStore(
     subscribeToSystemMotion,
+
     getSystemMotionSnapshot,
+
     getServerMotionSnapshot,
   );
 
   const motionEnabled = motionPreference === 'system' && !systemReducedMotion;
 
-  /*
-   * Fictional data can only be injected by
-   * the standalone development preview.
-   */
+  /* ========================================
+     ISOLATED PREVIEW DATA
+     ======================================== */
 
   const [chatData, setChatData] = useState(() =>
     isPreview
       ? preview.chatData
       : {
           conversations: [],
+
           messages: {},
         },
   );
 
   const attachments = useMemo(
-    () => buildAttachmentIndex(chatData, account.username),
+    () =>
+      buildAttachmentIndex(
+        chatData,
+
+        account.username,
+      ),
+
     [chatData, account.username],
   );
 
   const PreviewChatWorkspace = isPreview ? preview.ChatWorkspace : null;
 
+  /* ========================================
+     NAVIGATION
+     ======================================== */
+
   function navigate(nextPage) {
-    if (NAVIGATION.some((item) => item.id === nextPage)) {
+    const validPage = NAVIGATION.some((item) => item.id === nextPage);
+
+    if (validPage) {
       setActivePage(nextPage);
     }
   }
+
+  /* ========================================
+     MOTION PREFERENCE
+     ======================================== */
 
   function updateMotionPreference(preference) {
     if (preference !== 'system' && preference !== 'reduced') {
@@ -313,11 +346,16 @@ function AppShell({
 
     if (typeof onMotionPreferenceChange === 'function') {
       onMotionPreferenceChange(preference);
+
       return;
     }
 
     setLocalMotionPreference(preference);
   }
+
+  /* ========================================
+     APPLICATION INTERFACE
+     ======================================== */
 
   return (
     <div ref={shellRef} className="app-shell" data-motion={motionEnabled ? 'on' : 'off'}>
@@ -335,7 +373,9 @@ function AppShell({
             <InlineNotice
               notice={{
                 kind: 'error',
-                title: 'Logout not confirmed',
+
+                title: 'Session action not confirmed',
+
                 message: logoutError,
               }}
               onDismiss={onDismissLogoutError}
@@ -370,6 +410,12 @@ function AppShell({
             systemReducedMotion={systemReducedMotion}
             onMotionPreferenceChange={updateMotionPreference}
             preview={isPreview}
+            active={activePage === 'settings'}
+            sessionId={sessionId}
+            sessionRevision={sessionRevision}
+            sessionBusy={logoutPending}
+            onSessionAction={onSessionAction}
+            onSessionInvalidated={onSessionInvalidated}
           />
         </div>
       </main>

@@ -1,0 +1,309 @@
+.device-sessions {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* ========================================
+   SESSION CAPACITY
+   ======================================== */
+
+.device-sessions__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.device-sessions__summary > div {
+  display: grid;
+  gap: 5px;
+}
+
+.device-sessions__summary > div > span {
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+}
+
+.device-sessions__summary strong {
+  color: var(--color-primary);
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.device-sessions__meter {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-border);
+}
+
+.device-sessions__meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  transition: width 220ms ease;
+}
+
+/* ========================================
+   SESSION CARDS
+   ======================================== */
+
+.device-sessions__list {
+  display: grid;
+  gap: 12px;
+}
+
+.device-session {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  padding: 16px;
+
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.device-session.is-current {
+  border-color: var(--color-primary-border);
+}
+
+.device-session__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.device-session__icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+
+  width: 44px;
+  height: 44px;
+
+  border-radius: 10px;
+  background: var(--color-surface-elevated);
+  color: var(--color-text-secondary);
+}
+
+.device-session.is-current .device-session__icon {
+  color: var(--color-primary);
+}
+
+.device-session__identity {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.device-session__identity strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.device-session__identity > span {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.device-session__current {
+  color: var(--color-success);
+  font-size: 0.7rem;
+}
+
+.device-session__facts {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding-top: 14px;
+
+  border-top: 1px solid var(--color-border);
+}
+
+.device-session__facts > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 16px;
+}
+
+.device-session__facts dt {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.device-session__facts dd {
+  margin: 0;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.device-session > .device-action {
+  justify-self: end;
+}
+
+/* ========================================
+   SESSION ACTIONS
+   ======================================== */
+
+.device-action {
+  min-height: 38px;
+  padding: 8px 12px;
+
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-sm);
+
+  background: transparent;
+  color: var(--color-primary);
+
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.device-action:not(:disabled):hover {
+  background: var(--color-surface-elevated);
+  border-color: var(--color-primary);
+}
+
+.device-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.device-action--danger {
+  color: var(--color-error);
+  border-color: #f8717155;
+}
+
+.device-action--danger:not(:disabled):hover {
+  border-color: var(--color-error);
+  background: #f8717110;
+}
+
+/* ========================================
+   DESTRUCTIVE ACTION CONFIRMATION
+   ======================================== */
+
+.device-confirmation {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-elevated);
+}
+
+.device-confirmation:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.device-confirmation strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.device-confirmation p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+
+.device-confirmation__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ========================================
+   ACCOUNT-WIDE LOGOUT
+   ======================================== */
+
+.device-sessions__logout-all {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.device-sessions__logout-all strong {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.device-sessions__logout-all p {
+  margin: 5px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.device-sessions__logout-all > button {
+  flex-shrink: 0;
+}
+
+/* ========================================
+   FEEDBACK
+   ======================================== */
+
+.device-sessions__status,
+.device-sessions__error,
+.device-sessions__success,
+.device-sessions__note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.device-sessions__error {
+  color: var(--color-error);
+}
+
+.device-sessions__success {
+  color: var(--color-success);
+}
+
+/* ========================================
+   RESPONSIVE LAYOUT
+   ======================================== */
+
+@media (max-width: 480px) {
+  .device-session {
+    padding: 12px;
+  }
+
+  .device-sessions__logout-all {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .device-session > .device-action {
+    justify-self: stretch;
+  }
+
+  .device-action {
+    min-height: 44px;
+  }
+}
+
+.app-shell[data-motion='off'] .device-sessions__meter > span {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .device-sessions__meter > span {
+    transition: none;
+  }
+}
