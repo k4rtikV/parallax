@@ -2,6 +2,10 @@ import mongoose from 'mongoose';
 
 import User from '../models/User.js';
 
+import Session from '../models/Session.js';
+
+import AuthThrottle from '../models/AuthThrottle.js';
+
 mongoose.set('bufferCommands', false);
 
 /* ========================================
@@ -10,6 +14,10 @@ mongoose.set('bufferCommands', false);
 
 async function initializeDatabaseIndexes() {
   await User.createIndexes();
+
+  await Session.createIndexes();
+
+  await AuthThrottle.createIndexes();
 
   console.log('Database indexes initialized successfully.');
 }
@@ -20,6 +28,7 @@ async function initializeDatabaseIndexes() {
 
 export async function connectDatabase() {
   const uri = process.env.MONGODB_URI;
+
   const dbName = process.env.MONGODB_DB_NAME;
 
   if (!uri || !dbName) {
@@ -75,14 +84,26 @@ export function isDatabaseConnected() {
    CONNECTION LIFECYCLE EVENTS
    ======================================== */
 
-mongoose.connection.on('disconnected', () => {
-  console.warn('MongoDB disconnected.');
-});
+mongoose.connection.on(
+  'disconnected',
 
-mongoose.connection.on('reconnected', () => {
-  console.log('MongoDB reconnected.');
-});
+  () => {
+    console.warn('MongoDB disconnected.');
+  },
+);
 
-mongoose.connection.on('error', () => {
-  console.error('MongoDB connection error.');
-});
+mongoose.connection.on(
+  'reconnected',
+
+  () => {
+    console.log('MongoDB reconnected.');
+  },
+);
+
+mongoose.connection.on(
+  'error',
+
+  () => {
+    console.error('MongoDB connection error.');
+  },
+);
