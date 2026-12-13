@@ -99,7 +99,7 @@ function FileCollection({ files, direction, query }) {
   );
 }
 
-function FilesWorkspace({ attachments, active, motionEnabled = true }) {
+function FilesWorkspace({ attachments, active, motionEnabled = true, preview = false }) {
   const [query, setQuery] = useState('');
 
   const summary = summarizeAttachments(attachments);
@@ -108,13 +108,11 @@ function FilesWorkspace({ attachments, active, motionEnabled = true }) {
     {
       id: 'uploaded',
       label: 'Uploaded',
-
       content: <FileCollection files={attachments} direction="uploaded" query={query} />,
     },
     {
       id: 'received',
       label: 'Received',
-
       content: <FileCollection files={attachments} direction="received" query={query} />,
     },
   ];
@@ -135,7 +133,6 @@ function FilesWorkspace({ attachments, active, motionEnabled = true }) {
 
         <div>
           <span>Combined file size</span>
-
           <strong>{formatFileSize(summary.bytes)}</strong>
         </div>
       </div>
@@ -172,7 +169,9 @@ function FilesWorkspace({ attachments, active, motionEnabled = true }) {
       <CubeView faces={faces} active={active} motionEnabled={motionEnabled} />
 
       <p className="files-workspace__notice">
-        Development preview · Attachment metadata only. No files have been uploaded or downloaded.
+        {preview
+          ? 'Development preview · Attachment metadata only. No files have been uploaded or downloaded.'
+          : 'Encrypted file sharing is not available yet. Cloud storage has not been connected.'}
       </p>
     </section>
   );

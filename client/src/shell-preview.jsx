@@ -2,22 +2,39 @@ import { StrictMode } from 'react';
 
 import { createRoot } from 'react-dom/client';
 
-import App from './App.jsx';
-
 import AppShell from './components/shell/AppShell.jsx';
 
+import ChatWorkspace from './components/chats/ChatWorkspace.jsx';
+
+import { PREVIEW_CONVERSATIONS } from './fixtures/conversations.js';
+
+import { PREVIEW_MESSAGES } from './fixtures/messages.js';
+
 import './index.css';
+import './utils/shellMorph.css';
 
 const root = document.getElementById('root');
 
 if (import.meta.env.DEV && root) {
-  const params = new URLSearchParams(window.location.search);
+  document.body.classList.add('shell-preview-page');
 
-  const integratedFlow = params.get('flow') === '1';
+  const preview = {
+    ChatWorkspace,
 
-  document.body.classList.toggle('shell-preview-page', !integratedFlow);
+    chatData: {
+      conversations: [...PREVIEW_CONVERSATIONS],
+      messages: { ...PREVIEW_MESSAGES },
+    },
+  };
 
   createRoot(root).render(
-    <StrictMode>{integratedFlow ? <App PreviewShell={AppShell} /> : <AppShell />}</StrictMode>,
+    <StrictMode>
+      <AppShell
+        account={{
+          username: '_actvt',
+        }}
+        preview={preview}
+      />
+    </StrictMode>,
   );
 }

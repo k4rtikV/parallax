@@ -1,0 +1,82 @@
+/* ========================================
+   AUTHENTICATION SESSION GATE
+   ======================================== */
+
+.auth-session-gate {
+  gap: 18px;
+  text-align: center;
+}
+
+.auth-session-gate p {
+  max-width: 380px;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.auth-form__status--live {
+  color: var(--color-error);
+  overflow-wrap: anywhere;
+}
+
+/* ========================================
+   EMPTY AUTHENTICATED WORKSPACE
+   ======================================== */
+
+.conversation-list__empty p {
+  margin: 8px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.app-shell .new-conversation-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.app-shell .message-workspace__empty p {
+  max-width: 360px;
+  padding-inline: 16px;
+}
+
+.shell-footer__status-dot--authenticated {
+  background: var(--color-success);
+}
+
+/* ========================================
+   LOGOUT ERROR AND PENDING STATE
+   ======================================== */
+
+.app-shell .shell-content {
+  position: relative;
+}
+
+.shell-auth-notice {
+  position: absolute;
+  z-index: 20;
+
+  right: 12px;
+  bottom: 12px;
+
+  width: min(440px, calc(100% - 24px));
+}
+
+.shell-preview-logout:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+/* ========================================
+   MOTION PREFERENCE OUTSIDE THE SHELL
+   ======================================== */
+
+.landing[data-motion='off'],
+.landing[data-motion='off'] *,
+.landing[data-motion='off'] *::before,
+.landing[data-motion='off'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

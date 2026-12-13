@@ -1,40 +1,29 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 
 import ParallaxWordmark from '../branding/ParallaxWordmark.jsx';
-import ChatWorkspace from '../chats/ChatWorkspace.jsx';
 import FilesWorkspace from '../files/FilesWorkspace.jsx';
 import SettingsWorkspace from '../settings/SettingsWorkspace.jsx';
+import InlineNotice from '../feedback/InlineNotice.jsx';
 
 import useShellViewport from '../../hooks/useShellViewport.js';
-
-import { PREVIEW_CONVERSATIONS } from '../../fixtures/conversations.js';
-
-import { PREVIEW_MESSAGES } from '../../fixtures/messages.js';
 
 import { buildAttachmentIndex } from '../../utils/attachmentIndex.js';
 
 import './AppShell.css';
 import './ShellMotion.css';
 import './ShellResponsive.css';
+import './AuthenticatedShell.css';
+import '../chats/ChatWorkspace.css';
 
-const NAVIGATION = Object.freeze([
+const NAVIGATION = [
   { id: 'chats', label: 'Chats' },
   { id: 'files', label: 'Files' },
   { id: 'settings', label: 'Settings' },
-]);
-
-const PREVIEW_ACCOUNT = Object.freeze({
-  username: '_actvt',
-  initial: 'A',
-});
+];
 
 const APP_VERSION = '0.1.0';
 
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
-
-/* ========================================
-   SYSTEM MOTION PREFERENCE
-   ======================================== */
 
 function subscribeToSystemMotion(callback) {
   const media = window.matchMedia(MOTION_QUERY);
@@ -58,13 +47,14 @@ function getServerMotionSnapshot() {
    LOGOUT CONTROL
    ======================================== */
 
-function PreviewLogoutButton({ onLogout }) {
+function LogoutButton({ onLogout, pending }) {
   return (
     <button
       type="button"
       className="shell-preview-logout"
-      aria-label="Log out of development preview"
-      title="Log out of development preview"
+      aria-label="Log out"
+      title="Log out"
+      disabled={pending}
       onClick={onLogout}
     >
       <svg
@@ -79,20 +69,19 @@ function PreviewLogoutButton({ onLogout }) {
         aria-hidden="true"
       >
         <path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5" />
-
         <path d="M9 12h11m-5-5 5 5-5 5" />
       </svg>
 
-      <span className="shell-preview-logout__label">Log out</span>
+      <span className="shell-preview-logout__label">{pending ? 'Logging out…' : 'Log out'}</span>
     </button>
   );
 }
 
 /* ========================================
-   APPLICATION TOPBAR
+   TOPBAR
    ======================================== */
 
-function AppTopbar({ activePage, account, onNavigate, onLogout }) {
+function AppTopbar({ activePage, account, onNavigate, onLogout, logoutPending }) {
   const activeIndex = NAVIGATION.findIndex((item) => item.id === activePage);
 
   return (
@@ -140,23 +129,102 @@ function AppTopbar({ activePage, account, onNavigate, onLogout }) {
           </span>
         </button>
 
-        {typeof onLogout === 'function' && <PreviewLogoutButton onLogout={onLogout} />}
+        {typeof onLogout === 'function' && (
+          <LogoutButton onLogout={onLogout} pending={logoutPending} />
+        )}
       </div>
     </header>
   );
 }
 
 /* ========================================
-   APPLICATION FOOTER
+   AUTHENTICATED EMPTY WORKSPACE
    ======================================== */
 
-function AppFooter({ version }) {
+function EmptyChatWorkspace() {
+  return (
+    <div className="chat-workspace">
+      <aside className="conversation-pane" aria-label="Conversations">
+        <div className="conversation-pane__header">
+          <h2 className="conversation-pane__title">Conversations</h2>
+
+          <button
+            type="button"
+            className="new-conversation-button"
+            disabled
+            aria-label="User discovery is not available yet"
+            title="User discovery is not available yet"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              aria-hidden="true"
+            >
+              <path d="M12 4v16M4 12h16" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="conversation-list">
+          <div className="conversation-list__empty">
+            <strong>No conversations yet</strong>
+
+            <p>User discovery and messaging are not available yet.</p>
+          </div>
+        </div>
+      </aside>
+
+      <section className="message-workspace" aria-label="Message workspace">
+        <div className="message-workspace__empty">
+          <svg
+            width="44"
+            height="44"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9.5 9.5 0 0 1-4-.9L3 21l1.9-5a8.4 8.4 0 0 1-1-4.5A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z" />
+            <path d="M8 11h8M8 14h5" />
+          </svg>
+
+          <h2>You're signed in.</h2>
+
+          <p>
+            Private conversations will become available when encrypted messaging is implemented.
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ========================================
+   FOOTER
+   ======================================== */
+
+function AppFooter({ version, preview }) {
   return (
     <footer className="shell-footer">
       <div className="shell-footer__connection">
-        <span className="shell-footer__status-dot" aria-hidden="true" />
+        <span
+          className={[
+            'shell-footer__status-dot',
+            preview ? '' : 'shell-footer__status-dot--authenticated',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          aria-hidden="true"
+        />
 
-        <span>Not connected</span>
+        <span>{preview ? 'Not connected' : 'Signed in'}</span>
       </div>
 
       <div className="shell-footer__storage">Storage —</div>
@@ -171,25 +239,33 @@ function AppFooter({ version }) {
    ======================================== */
 
 function AppShell({
-  initialConversationId = null,
+  account,
+
+  preview = null,
 
   motionPreference: controlledMotionPreference,
 
   onMotionPreferenceChange,
 
   onLogout = null,
+
+  logoutPending = false,
+
+  logoutError = '',
+
+  onDismissLogoutError,
 }) {
   const shellRef = useShellViewport();
 
-  const [activePage, setActivePage] = useState('chats');
+  const isPreview = import.meta.env.DEV && Boolean(preview);
 
-  /*
-   * The direct shell preview owns its
-   * motion preference locally.
-   *
-   * The integrated flow can provide a
-   * preference that survives shell unmounting.
-   */
+  const displayAccount = {
+    ...account,
+
+    initial: account.username.slice(1, 2).toUpperCase(),
+  };
+
+  const [activePage, setActivePage] = useState('chats');
 
   const [localMotionPreference, setLocalMotionPreference] = useState('system');
 
@@ -203,49 +279,32 @@ function AppShell({
 
   const motionEnabled = motionPreference === 'system' && !systemReducedMotion;
 
-  const initialSelection = PREVIEW_CONVERSATIONS.some(
-    (conversation) => conversation.id === initialConversationId,
-  )
-    ? initialConversationId
-    : null;
+  /*
+   * Fictional data can only be injected by
+   * the standalone development preview.
+   */
 
-  /* ========================================
-     SESSION-LOCAL PREVIEW DATA
-     ======================================== */
-
-  const [chatData, setChatData] = useState(() => ({
-    conversations: PREVIEW_CONVERSATIONS.map((conversation) =>
-      conversation.id === initialSelection
-        ? {
-            ...conversation,
-            unread: 0,
-          }
-        : conversation,
-    ),
-
-    messages: { ...PREVIEW_MESSAGES },
-  }));
-
-  const attachments = useMemo(
-    () => buildAttachmentIndex(chatData, PREVIEW_ACCOUNT.username),
-    [chatData],
+  const [chatData, setChatData] = useState(() =>
+    isPreview
+      ? preview.chatData
+      : {
+          conversations: [],
+          messages: {},
+        },
   );
 
-  /* ========================================
-     NAVIGATION
-     ======================================== */
+  const attachments = useMemo(
+    () => buildAttachmentIndex(chatData, account.username),
+    [chatData, account.username],
+  );
+
+  const PreviewChatWorkspace = isPreview ? preview.ChatWorkspace : null;
 
   function navigate(nextPage) {
-    const isValidPage = NAVIGATION.some((item) => item.id === nextPage);
-
-    if (isValidPage) {
+    if (NAVIGATION.some((item) => item.id === nextPage)) {
       setActivePage(nextPage);
     }
   }
-
-  /* ========================================
-     MOTION PREFERENCE
-     ======================================== */
 
   function updateMotionPreference(preference) {
     if (preference !== 'system' && preference !== 'reduced') {
@@ -254,35 +313,42 @@ function AppShell({
 
     if (typeof onMotionPreferenceChange === 'function') {
       onMotionPreferenceChange(preference);
-
       return;
     }
 
     setLocalMotionPreference(preference);
   }
 
-  const previewLogout = import.meta.env.DEV && typeof onLogout === 'function' ? onLogout : null;
-
-  /* ========================================
-     APPLICATION INTERFACE
-     ======================================== */
-
   return (
     <div ref={shellRef} className="app-shell" data-motion={motionEnabled ? 'on' : 'off'}>
       <AppTopbar
         activePage={activePage}
-        account={PREVIEW_ACCOUNT}
+        account={displayAccount}
         onNavigate={navigate}
-        onLogout={previewLogout}
+        onLogout={onLogout}
+        logoutPending={logoutPending}
       />
 
       <main className="shell-content">
+        {logoutError && (
+          <div className="shell-auth-notice">
+            <InlineNotice
+              notice={{
+                kind: 'error',
+                title: 'Logout not confirmed',
+                message: logoutError,
+              }}
+              onDismiss={onDismissLogoutError}
+            />
+          </div>
+        )}
+
         <div className="shell-chat-page" hidden={activePage !== 'chats'}>
-          <ChatWorkspace
-            chatData={chatData}
-            setChatData={setChatData}
-            initialConversationId={initialSelection}
-          />
+          {PreviewChatWorkspace ? (
+            <PreviewChatWorkspace chatData={chatData} setChatData={setChatData} />
+          ) : (
+            <EmptyChatWorkspace />
+          )}
         </div>
 
         <div className="shell-files-page" hidden={activePage !== 'files'}>
@@ -290,23 +356,25 @@ function AppShell({
             attachments={attachments}
             active={activePage === 'files'}
             motionEnabled={motionEnabled}
+            preview={isPreview}
           />
         </div>
 
         <div className="shell-settings-page" hidden={activePage !== 'settings'}>
           <SettingsWorkspace
-            account={PREVIEW_ACCOUNT}
+            account={displayAccount}
             version={APP_VERSION}
             attachments={attachments}
             motionPreference={motionPreference}
             motionEnabled={motionEnabled}
             systemReducedMotion={systemReducedMotion}
             onMotionPreferenceChange={updateMotionPreference}
+            preview={isPreview}
           />
         </div>
       </main>
 
-      <AppFooter version={APP_VERSION} />
+      <AppFooter version={APP_VERSION} preview={isPreview} />
     </div>
   );
 }

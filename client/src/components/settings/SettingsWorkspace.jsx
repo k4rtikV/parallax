@@ -16,10 +16,6 @@ const SECTIONS = [
   { id: 'about', label: 'About' },
 ];
 
-/* ========================================
-   REUSABLE SETTINGS COMPONENTS
-   ======================================== */
-
 function SettingsSection({ title, description, children }) {
   return (
     <section className="settings-section" aria-labelledby="settings-section-heading">
@@ -52,6 +48,10 @@ function Availability({ children = 'Pending' }) {
   return <span className="settings-availability">{children}</span>;
 }
 
+function Value({ children }) {
+  return <span className="settings-value">{children}</span>;
+}
+
 function SettingsNote({ children }) {
   return <p className="settings-note">{children}</p>;
 }
@@ -60,7 +60,7 @@ function SettingsNote({ children }) {
    ACCOUNT
    ======================================== */
 
-function AccountSettings({ account }) {
+function AccountSettings({ account, preview }) {
   return (
     <SettingsSection title="Account" description="Manage your Parallax identity.">
       <div className="settings-profile">
@@ -70,7 +70,8 @@ function AccountSettings({ account }) {
 
         <div className="settings-profile__identity">
           <strong>{account.username}</strong>
-          <span>Development preview account</span>
+
+          <span>{preview ? 'Development preview account' : 'Authenticated account'}</span>
         </div>
       </div>
 
@@ -78,32 +79,43 @@ function AccountSettings({ account }) {
         title="Username"
         description="Your unique Parallax identity, beginning with an underscore."
       >
-        <span className="settings-value">{account.username}</span>
+        <Value>{account.username}</Value>
       </SettingsRow>
+
+      {!preview && account.createdAt && (
+        <SettingsRow title="Member since">
+          <Value>
+            {new Intl.DateTimeFormat(undefined, {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            }).format(new Date(account.createdAt))}
+          </Value>
+        </SettingsRow>
+      )}
 
       <SettingsRow
         title="Recovery email"
-        description="An optional verified email for account recovery."
+        description="Optional verified email for account recovery."
       >
         <Availability>Not connected</Availability>
       </SettingsRow>
 
-      <SettingsRow
-        title="Change password"
-        description="Manage your account authentication credentials."
-      >
+      <SettingsRow title="Change password" description="Manage your authentication credentials.">
         <Availability />
       </SettingsRow>
 
       <SettingsRow
         title="Delete account"
-        description="Account deletion and its associated data-retention policy."
+        description="Account deletion and associated data-retention policy."
       >
         <Availability />
       </SettingsRow>
 
       <SettingsNote>
-        Account management will become available after authentication is connected.
+        {preview
+          ? 'Account management requires real authentication.'
+          : 'Recovery email, password changes and account deletion are not implemented yet.'}
       </SettingsNote>
     </SettingsSection>
   );
@@ -113,7 +125,7 @@ function AccountSettings({ account }) {
    PRIVACY AND SECURITY
    ======================================== */
 
-function SecuritySettings() {
+function SecuritySettings({ preview }) {
   return (
     <SettingsSection
       title="Privacy & security"
@@ -121,7 +133,7 @@ function SecuritySettings() {
     >
       <SettingsRow
         title="End-to-end encryption"
-        description="The planned encryption layer for messages and attachments."
+        description="Planned encryption layer for messages and attachments."
       >
         <Availability>Not implemented</Availability>
       </SettingsRow>
@@ -142,21 +154,25 @@ function SecuritySettings() {
 
       <SettingsRow
         title="User discovery"
-        description="Find other users by their exact, case-insensitive username."
+        description="Planned exact, case-insensitive username lookup."
       >
-        <span className="settings-value">Exact match</span>
+        {preview ? <Value>Preview only</Value> : <Availability />}
       </SettingsRow>
 
       <SettingsRow
         title="Local message storage"
-        description="The current development preview keeps messages in memory only."
+        description={
+          preview
+            ? 'Preview messages remain in memory only.'
+            : 'Real message storage is not implemented.'
+        }
       >
-        <span className="settings-value">Session only</span>
+        <Value>{preview ? 'Session only' : 'Unavailable'}</Value>
       </SettingsRow>
 
       <SettingsNote>
-        Encryption and identity verification are planned features. This preview does not provide
-        secure message delivery.
+        Account authentication is separate from cryptographic identity. Secure message delivery is
+        not implemented yet.
       </SettingsNote>
     </SettingsSection>
   );
@@ -166,35 +182,38 @@ function SecuritySettings() {
    DEVICES
    ======================================== */
 
-function DeviceSettings() {
+function DeviceSettings({ preview }) {
   return (
     <SettingsSection title="Devices" description="Review devices and authenticated sessions.">
       <SettingsRow
         title="Current session"
-        description="This browser is running the local development preview."
+        description={
+          preview ? 'Standalone development preview.' : 'This browser has an authenticated session.'
+        }
       >
-        <Availability>Unauthenticated</Availability>
+        <Value>{preview ? 'Unauthenticated' : 'Authenticated'}</Value>
       </SettingsRow>
 
-      <SettingsRow
-        title="Active sessions"
-        description="View browsers and devices signed into your account."
-      >
-        <Availability />
+      <SettingsRow title="Active sessions" description="View other authenticated sessions.">
+        <Availability>UI pending</Availability>
       </SettingsRow>
 
       <SettingsRow
         title="Device verification"
-        description="Verify devices and their cryptographic identities."
+        description="Verify device cryptographic identities."
       >
         <Availability />
       </SettingsRow>
 
       <SettingsRow title="Session revocation" description="Remotely revoke authenticated sessions.">
-        <Availability />
+        <Availability>UI pending</Availability>
       </SettingsRow>
 
-      <SettingsNote>Device and session management require backend authentication.</SettingsNote>
+      <SettingsNote>
+        {preview
+          ? 'The preview has no authenticated sessions.'
+          : 'Session-management APIs are implemented. Their controls will be connected in the next increment.'}
+      </SettingsNote>
     </SettingsSection>
   );
 }
@@ -203,35 +222,28 @@ function DeviceSettings() {
    STORAGE
    ======================================== */
 
-function StorageSettings({ attachments }) {
-  const uploaded = attachments.filter((file) => file.direction === 'uploaded');
+function StorageSettings({ attachments, preview }) {
+  const uploaded = summarizeAttachments(
+    attachments.filter((file) => file.direction === 'uploaded'),
+  );
 
-  const received = attachments.filter((file) => file.direction === 'received');
-
-  const uploadedSummary = summarizeAttachments(uploaded);
-
-  const receivedSummary = summarizeAttachments(received);
+  const received = summarizeAttachments(
+    attachments.filter((file) => file.direction === 'received'),
+  );
 
   return (
-    <SettingsSection
-      title="Storage"
-      description="Review attachments and Parallax's planned storage policies."
-    >
+    <SettingsSection title="Storage" description="Review attachments and planned storage policies.">
       <div className="settings-storage-summary">
         <div>
           <span>Uploaded attachment references</span>
-
-          <strong>{formatFileSize(uploadedSummary.bytes)}</strong>
-
-          <small>{uploadedSummary.count} files</small>
+          <strong>{formatFileSize(uploaded.bytes)}</strong>
+          <small>{uploaded.count} files</small>
         </div>
 
         <div>
           <span>Received attachment references</span>
-
-          <strong>{formatFileSize(receivedSummary.bytes)}</strong>
-
-          <small>{receivedSummary.count} files</small>
+          <strong>{formatFileSize(received.bytes)}</strong>
+          <small>{received.count} files</small>
         </div>
       </div>
 
@@ -239,28 +251,28 @@ function StorageSettings({ attachments }) {
         title="Personal storage quota"
         description="Planned maximum stored attachment allocation per uploader."
       >
-        <span className="settings-value">250 MB</span>
+        <Value>250 MB</Value>
       </SettingsRow>
 
       <SettingsRow
         title="Maximum attachment size"
         description="Maximum original file size before encryption overhead."
       >
-        <span className="settings-value">50 MB</span>
+        <Value>50 MB</Value>
       </SettingsRow>
 
       <SettingsRow
         title="Conditional cleanup"
         description="Attachments become eligible for storage-pressure cleanup after 30 days."
       >
-        <span className="settings-value">30 days</span>
+        <Value>30 days</Value>
       </SettingsRow>
 
       <SettingsRow
         title="Message history"
-        description="Text messages are not automatically deleted by the attachment cleanup policy."
+        description="Text messages will not be automatically deleted by attachment cleanup."
       >
-        <span className="settings-value">Retained</span>
+        <Value>Retained</Value>
       </SettingsRow>
 
       <SettingsRow
@@ -299,8 +311,7 @@ function StorageSettings({ attachments }) {
 
         <p>
           Cleanup prioritizes eligible older attachments. Files younger than 30 days are protected
-          from automatic cleanup. Attachments do not expire solely because they reach 30 days of
-          age.
+          from automatic cleanup. Files do not expire solely because they reach 30 days of age.
         </p>
 
         <p>
@@ -310,8 +321,9 @@ function StorageSettings({ attachments }) {
       </details>
 
       <SettingsNote>
-        These statistics represent attachment references in preview messages, not actual cloud
-        storage consumption. Storage policies will be enforced by the backend.
+        {preview
+          ? 'These statistics represent preview attachment references, not actual cloud usage.'
+          : 'Cloud storage is not connected. The displayed storage limits are planned policies, not active enforcement.'}
       </SettingsNote>
     </SettingsSection>
   );
@@ -322,36 +334,44 @@ function StorageSettings({ attachments }) {
    ======================================== */
 
 function AppearanceSettings() {
+  const palette = [
+    {
+      id: 'background',
+      label: 'Background',
+      value: '#09090C',
+    },
+    {
+      id: 'surface',
+      label: 'Surface',
+      value: '#111116',
+    },
+    {
+      id: 'accent',
+      label: 'Accent',
+      value: '#A99BFA',
+    },
+    {
+      id: 'text',
+      label: 'Text',
+      value: '#EEEEEF',
+    },
+  ];
+
   return (
     <SettingsSection title="Appearance" description="Parallax's visual identity.">
       <SettingsRow title="Theme" description="Near-black surfaces with lavender accents.">
-        <span className="settings-value">Graphite / Lavender</span>
+        <Value>Graphite / Lavender</Value>
       </SettingsRow>
 
       <div className="settings-palette">
-        <div>
-          <span className="settings-swatch settings-swatch--background" />
-          <strong>Background</strong>
-          <small>#09090C</small>
-        </div>
+        {palette.map((item) => (
+          <div key={item.id}>
+            <span className={`settings-swatch settings-swatch--${item.id}`} />
 
-        <div>
-          <span className="settings-swatch settings-swatch--surface" />
-          <strong>Surface</strong>
-          <small>#111116</small>
-        </div>
-
-        <div>
-          <span className="settings-swatch settings-swatch--accent" />
-          <strong>Accent</strong>
-          <small>#A99BFA</small>
-        </div>
-
-        <div>
-          <span className="settings-swatch settings-swatch--text" />
-          <strong>Text</strong>
-          <small>#EEEEEF</small>
-        </div>
+            <strong>{item.label}</strong>
+            <small>{item.value}</small>
+          </div>
+        ))}
       </div>
 
       <SettingsNote>Parallax currently uses one consistent dark theme.</SettingsNote>
@@ -360,7 +380,7 @@ function AppearanceSettings() {
 }
 
 /* ========================================
-   MOTION PREFERENCES
+   MOTION
    ======================================== */
 
 function MotionSettings({
@@ -408,18 +428,16 @@ function MotionSettings({
       </fieldset>
 
       <SettingsRow title="Current system preference">
-        <span className="settings-value">
-          {systemReducedMotion ? 'Reduced motion' : 'Standard motion'}
-        </span>
+        <Value>{systemReducedMotion ? 'Reduced motion' : 'Standard motion'}</Value>
       </SettingsRow>
 
       <SettingsRow title="Effective application motion">
-        <span className="settings-value">{motionEnabled ? 'Enabled' : 'Disabled'}</span>
+        <Value>{motionEnabled ? 'Enabled' : 'Disabled'}</Value>
       </SettingsRow>
 
       <SettingsNote>
-        Your preference takes effect immediately. Navigation and application functionality remain
-        available with animations disabled. This preview preference resets on refresh.
+        Your preference takes effect immediately and remains available after logout. It currently
+        resets on page refresh.
       </SettingsNote>
     </SettingsSection>
   );
@@ -429,19 +447,19 @@ function MotionSettings({
    ABOUT
    ======================================== */
 
-function AboutSettings({ version }) {
+function AboutSettings({ version, preview }) {
   return (
     <SettingsSection title="About Parallax" description="Application information.">
       <SettingsRow title="Application version">
-        <span className="settings-value">v{version}</span>
+        <Value>v{version}</Value>
       </SettingsRow>
 
       <SettingsRow title="Environment">
-        <span className="settings-value">Development preview</span>
+        <Value>{preview ? 'Development preview' : 'Authenticated development'}</Value>
       </SettingsRow>
 
-      <SettingsRow title="Backend connection">
-        <Availability>Not connected</Availability>
+      <SettingsRow title="Account authentication">
+        <Value>{preview ? 'Not connected' : 'Implemented'}</Value>
       </SettingsRow>
 
       <SettingsRow title="Encryption">
@@ -467,6 +485,7 @@ function SettingsWorkspace({
   motionEnabled,
   systemReducedMotion,
   onMotionPreferenceChange,
+  preview = false,
 }) {
   const [section, setSection] = useState('account');
 
@@ -474,15 +493,15 @@ function SettingsWorkspace({
 
   switch (section) {
     case 'security':
-      content = <SecuritySettings />;
+      content = <SecuritySettings preview={preview} />;
       break;
 
     case 'devices':
-      content = <DeviceSettings />;
+      content = <DeviceSettings preview={preview} />;
       break;
 
     case 'storage':
-      content = <StorageSettings attachments={attachments} />;
+      content = <StorageSettings attachments={attachments} preview={preview} />;
       break;
 
     case 'appearance':
@@ -501,11 +520,11 @@ function SettingsWorkspace({
       break;
 
     case 'about':
-      content = <AboutSettings version={version} />;
+      content = <AboutSettings version={version} preview={preview} />;
       break;
 
     default:
-      content = <AccountSettings account={account} />;
+      content = <AccountSettings account={account} preview={preview} />;
   }
 
   return (

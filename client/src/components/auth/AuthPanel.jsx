@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 
 import {
   AUTH_LIMITS,
@@ -12,10 +12,9 @@ import {
 import AuthInput from './AuthInput.jsx';
 import PasswordVisibility from './PasswordVisibility.jsx';
 import PasswordRequirements from './PasswordRequirements.jsx';
-
 import ParallaxWordmark from '../branding/ParallaxWordmark.jsx';
 
-import PreviewFlowContext from '../../context/PreviewFlowContext.js';
+import AuthFlowContext from '../../context/AuthFlowContext.js';
 
 import './AuthValidation.css';
 
@@ -24,20 +23,16 @@ const PREFIX = AUTH_LIMITS.USERNAME_PREFIX;
 function AuthPanel({ mode, active, onNavigate }) {
   const isLogin = mode === 'login';
 
-  const enterPreview = useContext(PreviewFlowContext);
+  const authenticate = useContext(AuthFlowContext);
 
-  const previewEnabled = import.meta.env.DEV && typeof enterPreview === 'function';
+  const submissionLock = useRef(false);
 
   const [username, setUsername] = useState(PREFIX);
-
   const [password, setPassword] = useState('');
-
   const [usernameTouched, setUsernameTouched] = useState(false);
-
   const [passwordTouched, setPasswordTouched] = useState(false);
-
   const [passwordVisible, setPasswordVisible] = useState(false);
-
+  const [pending, setPending] = useState(false);
   const [status, setStatus] = useState('');
 
   const schema = isLogin ? loginSchema : signupSchema;
@@ -63,13 +58,13 @@ function AuthPanel({ mode, active, onNavigate }) {
 
   const passwordValid = passwordTouched && passwordResult.success;
 
+  const disabled = !active || pending;
+
   function resetForm() {
     setUsername(PREFIX);
     setPassword('');
-
     setUsernameTouched(false);
     setPasswordTouched(false);
-
     setPasswordVisible(false);
     setStatus('');
   }
@@ -85,15 +80,16 @@ function AuthPanel({ mode, active, onNavigate }) {
 
   function handlePasswordChange(event) {
     setPassword(event.target.value);
-
     setPasswordTouched(true);
     setStatus('');
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
 
-    if (!active) return;
+    if (disabled || submissionLock.current || typeof authenticate !== 'function') {
+      return;
+    }
 
     setUsernameTouched(true);
     setPasswordTouched(true);
@@ -103,24 +99,25 @@ function AuthPanel({ mode, active, onNavigate }) {
       password,
     });
 
-    if (!result.success) {
-      setStatus('');
-      return;
+    if (!result.success) return;
+
+    submissionLock.current = true;
+
+    setPending(true);
+    setStatus('');
+
+    try {
+      await authenticate(mode, result.data);
+    } catch (error) {
+      setPassword('');
+      setPasswordVisible(false);
+      setPasswordTouched(false);
+
+      setStatus(error.message || 'Authentication could not be completed.');
+    } finally {
+      submissionLock.current = false;
+      setPending(false);
     }
-
-    /*
-     * Only the separate development flow
-     * can enter the fictional application.
-     *
-     * Credentials are not passed to it.
-     */
-
-    if (previewEnabled) {
-      void enterPreview();
-      return;
-    }
-
-    setStatus('Validation passed. Authentication is not connected yet.');
   }
 
   return (
@@ -136,7 +133,13 @@ function AuthPanel({ mode, active, onNavigate }) {
       </header>
 
       <div className="auth-panel__body">
-        <form className="auth-form" onSubmit={handleSubmit} onReset={resetForm} noValidate>
+        <form
+          className="auth-form"
+          onSubmit={handleSubmit}
+          onReset={resetForm}
+          aria-busy={pending}
+          noValidate
+        >
           <AuthInput
             id={`${mode}-username`}
             name="username"
@@ -144,7 +147,7 @@ function AuthPanel({ mode, active, onNavigate }) {
             placeholder="_username"
             autoComplete="username"
             glyph="first"
-            disabled={!active}
+            disabled={disabled}
             value={username}
             onChange={handleUsernameChange}
             onBlur={() => setUsernameTouched(true)}
@@ -166,7 +169,7 @@ function AuthPanel({ mode, active, onNavigate }) {
               placeholder={isLogin ? 'Enter password' : 'Create a password'}
               autoComplete={isLogin ? 'current-password' : 'new-password'}
               glyph="second"
-              disabled={!active}
+              disabled={disabled}
               value={password}
               onChange={handlePasswordChange}
               onBlur={() => setPasswordTouched(true)}
@@ -176,7 +179,7 @@ function AuthPanel({ mode, active, onNavigate }) {
                 <PasswordVisibility
                   visible={passwordVisible}
                   onToggle={() => setPasswordVisible((current) => !current)}
-                  disabled={!active}
+                  disabled={disabled}
                 />
               }
             />
@@ -189,19 +192,23 @@ function AuthPanel({ mode, active, onNavigate }) {
           <button
             type="submit"
             className="auth-button auth-button--primary auth-form__submit"
-            disabled={!active || !formResult.success}
+            disabled={disabled || !formResult.success}
           >
-            {previewEnabled
+            {pending
               ? isLogin
-                ? 'Preview login'
-                : 'Preview signup'
+                ? 'Signing in…'
+                : 'Creating account…'
               : isLogin
                 ? 'Login'
                 : 'Sign up'}
           </button>
 
-          <div className="auth-form__status" role="status">
-            {previewEnabled ? 'Development preview only.' : status}
+          <div
+            className="auth-form__status auth-form__status--live"
+            role="status"
+            aria-live="polite"
+          >
+            {status}
           </div>
         </form>
       </div>
@@ -214,7 +221,7 @@ function AuthPanel({ mode, active, onNavigate }) {
             type="button"
             className="auth-link"
             onClick={() => onNavigate(isLogin ? 'signup' : 'login')}
-            disabled={!active}
+            disabled={disabled}
           >
             {isLogin ? 'Sign up' : 'Login'}
           </button>
@@ -224,7 +231,7 @@ function AuthPanel({ mode, active, onNavigate }) {
           type="button"
           className="auth-link auth-panel__back"
           onClick={() => onNavigate('landing')}
-          disabled={!active}
+          disabled={disabled}
         >
           ← Back to <ParallaxWordmark variant="inline" />
         </button>
