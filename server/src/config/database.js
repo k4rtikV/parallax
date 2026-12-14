@@ -6,6 +6,8 @@ import Session from '../models/Session.js';
 
 import AuthThrottle from '../models/AuthThrottle.js';
 
+import CryptoDevice from '../models/CryptoDevice.js';
+
 mongoose.set('bufferCommands', false);
 
 /* ========================================
@@ -18,6 +20,8 @@ async function initializeDatabaseIndexes() {
   await Session.createIndexes();
 
   await AuthThrottle.createIndexes();
+
+  await CryptoDevice.createIndexes();
 
   console.log('Database indexes initialized successfully.');
 }

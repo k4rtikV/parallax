@@ -29,7 +29,8 @@
     "test:lifecycle": "node --env-file=server/.env --test server/tests/sessionLifecycle.integration.test.js",
     "test:auth-client": "node --test client/tests/authApi.test.js",
     "test:devices": "node --test client/tests/deviceSessions.test.js",
-    "test:crypto-identity": "node --test client/tests/cryptoIdentity.test.js"
+    "test:crypto-identity": "node --test client/tests/cryptoIdentity.test.js",
+    "test:crypto-devices": "node --env-file=server/.env --test server/tests/cryptoDevice.integration.test.js"
   },
   "workspaces": [
     "client",

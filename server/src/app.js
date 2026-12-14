@@ -8,6 +8,8 @@ import User from './models/User.js';
 
 import { createAuthRouter } from './routes/authRoutes.js';
 
+import { createCryptoRouter } from './routes/cryptoRoutes.js';
+
 import { apiErrorHandler, sendApiError } from './errors/ApiError.js';
 
 /* ========================================
@@ -24,11 +26,6 @@ export function createApp({
   const isDevelopment = process.env.NODE_ENV === 'development';
 
   app.disable('x-powered-by');
-
-  /*
-   * Do not trust arbitrary proxy headers.
-   * Production proxy configuration is deferred.
-   */
 
   app.set('trust proxy', false);
 
@@ -53,8 +50,6 @@ export function createApp({
         : {},
     ),
   );
-
-  /* Prevent caching of API responses. */
 
   app.use('/api', (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -89,13 +84,13 @@ export function createApp({
   });
 
   /* ======================================
-     DEVELOPMENT AUTHENTICATION ROUTES
+     DEVELOPMENT API ROUTES
      ====================================== */
 
   /*
-   * Public registration remains unavailable
-   * until the complete security architecture
-   * has been implemented and audited.
+   * Authentication and cryptographic
+   * registration remain development-only
+   * until production hardening is complete.
    */
 
   if (isDevelopment) {
@@ -103,6 +98,16 @@ export function createApp({
       '/api/auth',
 
       createAuthRouter({
+        userModel,
+
+        databaseConnected,
+      }),
+    );
+
+    app.use(
+      '/api/crypto',
+
+      createCryptoRouter({
         userModel,
 
         databaseConnected,
