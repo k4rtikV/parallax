@@ -14,6 +14,7 @@ function readIdentityState(accountId) {
   try {
     return {
       identity: readCryptoIdentity(accountId),
+
       error: '',
     };
   } catch {
@@ -61,6 +62,8 @@ function CryptoStorePanel({
 
   const [phase, setPhase] = useState('locked');
 
+  const [registration, setRegistration] = useState(null);
+
   const [passphrase, setPassphrase] = useState('');
 
   const [confirmation, setConfirmation] = useState('');
@@ -75,13 +78,11 @@ function CryptoStorePanel({
 
   const closingRef = useRef(null);
 
-  const passphraseRef = useRef(null);
-
   const identity = localState.identity;
 
   const isSetup = !identity;
 
-  const unlocked = phase === 'unlocked';
+  const unlocked = phase === 'unlocked' && Boolean(registration);
 
   const pending = phase === 'opening';
 
@@ -121,6 +122,8 @@ function CryptoStorePanel({
     if (updateInterface) {
       setPhase('locked');
 
+      setRegistration(null);
+
       setPassphrase('');
 
       setConfirmation('');
@@ -159,18 +162,14 @@ function CryptoStorePanel({
     };
   }, [accountId, stopCrypto]);
 
-  /*
-   * Conservative development policy:
-   * session mutations and cross-tab session
-   * changes lock local cryptography.
-   */
-
   useEffect(() => {
     stopCrypto();
-  }, [disabled, sessionRevision, stopCrypto]);
+
+    setLocalState(readIdentityState(accountId));
+  }, [accountId, disabled, sessionRevision, stopCrypto]);
 
   /* ========================================
-     SETUP OR UNLOCK
+     SETUP, UNLOCK AND REGISTER
      ======================================== */
 
   async function handleSubmit(event) {
@@ -207,24 +206,33 @@ function CryptoStorePanel({
 
     setPhase('opening');
 
+    /*
+     * Remove the passphrase from visible
+     * React form state while opening.
+     */
+
+    let submittedPassphrase = passphrase;
+
+    setPassphrase('');
+    setConfirmation('');
+    setVisible(false);
+
     try {
-      const lease = await openCryptoStore({
+      const opening = openCryptoStore({
         accountId,
 
         sessionId,
 
-        passphrase,
+        passphrase: submittedPassphrase,
 
         mode: isSetup ? 'setup' : 'unlock',
 
         signal: controller.signal,
       });
 
-      /*
-       * The component may have unmounted,
-       * logged out or changed sessions while
-       * the WASM initialization was running.
-       */
+      submittedPassphrase = '';
+
+      const lease = await opening;
 
       if (controller.signal.aborted || attemptRef.current !== controller) {
         await lease.close();
@@ -236,8 +244,11 @@ function CryptoStorePanel({
 
       setLocalState({
         identity: lease.identity,
+
         error: '',
       });
+
+      setRegistration(lease.registration);
 
       setPhase('unlocked');
     } catch (requestError) {
@@ -249,6 +260,8 @@ function CryptoStorePanel({
 
       setLocalState(readIdentityState(accountId));
 
+      setRegistration(null);
+
       setPhase('locked');
 
       if (
@@ -258,6 +271,8 @@ function CryptoStorePanel({
         onSessionInvalidated?.();
       }
     } finally {
+      submittedPassphrase = '';
+
       if (attemptRef.current === controller) {
         attemptRef.current = null;
 
@@ -274,10 +289,6 @@ function CryptoStorePanel({
     setError('');
 
     stopCrypto();
-
-    passphraseRef.current?.focus({
-      preventScroll: true,
-    });
   }
 
   function refreshIdentity() {
@@ -315,7 +326,7 @@ function CryptoStorePanel({
 
         <p>
           {unlocked
-            ? 'Your local cryptographic identity is available on this browser.'
+            ? 'Your local cryptographic identity is available and registered with Parallax.'
             : isSetup
               ? 'Create a protected cryptographic identity for this browser.'
               : 'Unlock your existing cryptographic identity using your encryption passphrase.'}
@@ -355,8 +366,26 @@ function CryptoStorePanel({
           <div>
             <span>Server device registration</span>
 
-            <strong>Pending</strong>
+            <strong>Registered — unverified</strong>
           </div>
+
+          <div>
+            <span>Initial signed one-time keys</span>
+
+            <strong>{registration.device.oneTimeKeyCount}</strong>
+          </div>
+
+          <div>
+            <span>Device trust</span>
+
+            <strong>Pending authorization</strong>
+          </div>
+
+          {registration.keyMaintenancePending && (
+            <p className="crypto-store-panel__warning">
+              Additional key maintenance is pending. Existing registration remains unchanged.
+            </p>
+          )}
 
           <button type="button" className="crypto-store-panel__button" onClick={lockEncryption}>
             Lock encryption
@@ -367,7 +396,6 @@ function CryptoStorePanel({
           <label htmlFor="crypto-passphrase">Encryption passphrase</label>
 
           <input
-            ref={passphraseRef}
             id="crypto-passphrase"
             type={visible ? 'text' : 'password'}
             autoComplete={isSetup ? 'new-password' : 'current-password'}
@@ -424,7 +452,7 @@ function CryptoStorePanel({
             disabled={disabled || pending || !passphrase}
           >
             {pending
-              ? 'Opening protected storage…'
+              ? 'Opening storage and verifying registration…'
               : isSetup
                 ? 'Initialize encryption'
                 : 'Unlock encryption'}
@@ -439,8 +467,8 @@ function CryptoStorePanel({
       )}
 
       <p className="crypto-store-panel__note">
-        Local cryptographic identity only. Encrypted messaging and device verification are not
-        available yet.
+        Device registration does not establish cryptographic trust. Encrypted messaging and device
+        authorization are not available yet.
       </p>
     </section>
   );

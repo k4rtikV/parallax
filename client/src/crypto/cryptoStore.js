@@ -7,6 +7,8 @@ import {
 
 import { acquireCryptoOwnership } from './cryptoOwnership.js';
 
+import { registerLocalCryptoDevice } from './cryptoRegistration.js';
+
 import { ensureCurrentIdentity } from '../api/authApi.js';
 
 let sdkPromise;
@@ -85,11 +87,6 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
   try {
     signal?.throwIfAborted();
 
-    /*
-     * Verify that the authenticated account
-     * still owns this application session.
-     */
-
     await ensureCurrentIdentity(expectedIdentity);
 
     signal?.throwIfAborted();
@@ -112,7 +109,9 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
 
     signal?.throwIfAborted();
 
-    /* Open the library-managed encrypted store. */
+    /* ====================================
+       OPEN EXISTING PROTECTED KEY STORAGE
+       ==================================== */
 
     try {
       machine = await sdk.OlmMachine.initialize(
@@ -138,24 +137,21 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
 
     const keys = getPublicKeys(machine);
 
-    /*
-     * A successful initialization alone is
-     * insufficient. Confirm that the original
-     * signing and agreement keys survived.
-     */
-
     if (existing) {
       assertMatchingKeys(existing.keys, keys);
     }
 
-    /*
-     * Revalidate authentication after the
-     * asynchronous crypto initialization.
-     */
-
     await ensureCurrentIdentity(expectedIdentity);
 
     signal?.throwIfAborted();
+
+    /*
+     * Persist local identity before sending
+     * registration over the network.
+     *
+     * A network failure must not cause the
+     * next attempt to generate another device.
+     */
 
     const metadata =
       existing ??
@@ -164,10 +160,36 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
         keys,
       });
 
+    /* ====================================
+       REGISTER CRYPTOGRAPHIC DEVICE
+       ==================================== */
+
+    const registration = await registerLocalCryptoDevice({
+      machine,
+
+      keysUploadType: sdk.RequestType.KeysUpload,
+
+      identity: metadata,
+
+      sessionId,
+
+      signal,
+    });
+
+    await ensureCurrentIdentity(expectedIdentity);
+
+    signal?.throwIfAborted();
+
+    /* ====================================
+       RETURN PROTECTED ENGINE LEASE
+       ==================================== */
+
     let closed = false;
 
     return {
       identity: metadata,
+
+      registration,
 
       async close() {
         if (closed) return;
@@ -175,11 +197,8 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
         closed = true;
 
         /*
-         * Close the WASM machine before
-         * releasing exclusive ownership.
-         *
-         * If closing fails, retain the lock
-         * until the tab is closed or reloaded.
+         * Close the engine before allowing
+         * another tab to acquire its store.
          */
 
         machine.close();
