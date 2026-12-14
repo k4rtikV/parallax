@@ -2,6 +2,11 @@ import mongoose from 'mongoose';
 
 export const CRYPTO_DEVICE_LIMIT = 5;
 
+export const CRYPTO_KEY_LIMITS = Object.freeze({
+  availableOneTimeKeys: 200,
+  lifetimeKeyRecords: 4096,
+});
+
 const KEY_PATTERN = /^[A-Za-z0-9+/]{43}$/;
 
 const cryptoDeviceSchema = new mongoose.Schema(
@@ -50,6 +55,8 @@ const cryptoDeviceSchema = new mongoose.Schema(
       match: KEY_PATTERN,
     },
 
+    /* Original signed registration bundle. */
+
     deviceKeys: {
       type: mongoose.Schema.Types.Mixed,
       required: true,
@@ -71,11 +78,16 @@ const cryptoDeviceSchema = new mongoose.Schema(
       select: false,
     },
 
+    /*
+     * Original registration count.
+     * This is not the live available-key count.
+     */
+
     oneTimeKeyCount: {
       type: Number,
       required: true,
       min: 1,
-      max: 200,
+      max: CRYPTO_KEY_LIMITS.availableOneTimeKeys,
       validate: Number.isInteger,
     },
 
@@ -85,6 +97,22 @@ const cryptoDeviceSchema = new mongoose.Schema(
       immutable: true,
       select: false,
       match: /^[a-f0-9]{64}$/,
+    },
+
+    /* ======================================
+       VERSIONED LIVE KEY INVENTORY
+       ====================================== */
+
+    inventoryRevision: {
+      type: Number,
+      min: 0,
+      validate: Number.isSafeInteger,
+      select: false,
+    },
+
+    keyInventory: {
+      type: mongoose.Schema.Types.Mixed,
+      select: false,
     },
 
     status: {

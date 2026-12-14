@@ -12,11 +12,6 @@ const MAX_ONE_TIME_KEYS = 200;
 
 const SUPPORTED_ALGORITHMS = ['m.olm.v1.curve25519-aes-sha2', 'm.megolm.v1.aes-sha2'];
 
-/*
- * Standard SubjectPublicKeyInfo encoding
- * prefix for a raw Ed25519 public key.
- */
-
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
 function invalidBundle() {
@@ -60,7 +55,7 @@ function hasExactFields(value, required, optional = []) {
 }
 
 /* ========================================
-   CANONICAL BASE64 VALIDATION
+   CANONICAL BASE64
    ======================================== */
 
 function decodeBase64(value, length) {
@@ -75,16 +70,9 @@ function decodeBase64(value, length) {
 
 /* ========================================
    MATRIX CANONICAL JSON
-   ======================================== */
 
-/*
- * This encoder supports the restricted
- * ASCII-keyed objects used by our validated
- * Matrix key-upload payloads.
- *
- * It is not a general-purpose implementation
- * for arbitrary Matrix events.
- */
+   Restricted to our validated key objects.
+   ======================================== */
 
 export function canonicalJson(value) {
   if (value === null) {
@@ -109,8 +97,12 @@ export function canonicalJson(value) {
   throw invalidBundle();
 }
 
+export function signedKeyDigest(value) {
+  return createHash('sha256').update(canonicalJson(value)).digest('hex');
+}
+
 /* ========================================
-   MATRIX SIGNATURE VERIFICATION
+   SIGNATURE VERIFICATION
    ======================================== */
 
 function verifySignedObject(object, userId, deviceId, publicKey) {
@@ -121,12 +113,6 @@ function verifySignedObject(object, userId, deviceId, publicKey) {
   assert(hasExactFields(object.signatures[userId], [signatureName]));
 
   const signature = decodeBase64(object.signatures[userId][signatureName], 64);
-
-  /*
-   * Matrix signed JSON excludes top-level
-   * signatures and unsigned fields from
-   * the signed representation.
-   */
 
   const signedContent = Object.fromEntries(
     Object.entries(object).filter(([key]) => key !== 'signatures' && key !== 'unsigned'),
@@ -140,71 +126,15 @@ function verifySignedObject(object, userId, deviceId, publicKey) {
 }
 
 /* ========================================
-   SIGNED ONE-TIME AND FALLBACK KEYS
+   DEVICE IDENTITY VALIDATION
    ======================================== */
 
-function validateSignedKeys({ keys, userId, deviceId, publicKey, fallback, seenKeys }) {
-  assert(isRecord(keys));
+function validateDeviceIdentity({ accountId, deviceId, deviceKeys }) {
+  assert(typeof accountId === 'string' && ACCOUNT_PATTERN.test(accountId));
 
-  const entries = Object.entries(keys);
-
-  assert(entries.length <= (fallback ? 1 : MAX_ONE_TIME_KEYS));
-
-  if (!fallback) {
-    assert(entries.length > 0);
-  }
-
-  const validated = {};
-
-  for (const [keyId, object] of entries) {
-    assert(KEY_ID_PATTERN.test(keyId));
-
-    assert(hasExactFields(object, ['key', 'signatures'], ['fallback']));
-
-    if (fallback) {
-      assert(object.fallback === true);
-    } else {
-      assert(object.fallback === undefined || object.fallback === false);
-    }
-
-    const rawKey = decodeBase64(object.key, 32);
-
-    assert(!rawKey.every((byte) => byte === 0));
-
-    assert(!seenKeys.has(object.key));
-
-    seenKeys.add(object.key);
-
-    verifySignedObject(object, userId, deviceId, publicKey);
-
-    validated[keyId] = structuredClone(object);
-  }
-
-  return validated;
-}
-
-/* ========================================
-   COMPLETE INITIAL KEY BUNDLE
-   ======================================== */
-
-export function validateInitialKeyBundle({ accountId, deviceId, payload }) {
-  assert(ACCOUNT_PATTERN.test(accountId));
-
-  assert(DEVICE_PATTERN.test(deviceId));
-
-  assert(
-    hasExactFields(
-      payload,
-
-      ['device_keys', 'one_time_keys'],
-
-      ['fallback_keys'],
-    ),
-  );
+  assert(typeof deviceId === 'string' && DEVICE_PATTERN.test(deviceId));
 
   const matrixUserId = `@${accountId}:parallax.invalid`;
-
-  const deviceKeys = payload.device_keys;
 
   assert(hasExactFields(deviceKeys, ['user_id', 'device_id', 'algorithms', 'keys', 'signatures']));
 
@@ -238,56 +168,163 @@ export function validateInitialKeyBundle({ accountId, deviceId, payload }) {
     key: Buffer.concat([ED25519_SPKI_PREFIX, rawSigningKey]),
 
     format: 'der',
-
     type: 'spki',
   });
 
   verifySignedObject(deviceKeys, matrixUserId, deviceId, publicKey);
 
-  const seenKeys = new Set([agreementKey]);
-
-  const oneTimeKeys = validateSignedKeys({
-    keys: payload.one_time_keys,
-    userId: matrixUserId,
-    deviceId,
-    publicKey,
-    fallback: false,
-    seenKeys,
-  });
-
-  const fallbackKeys = validateSignedKeys({
-    keys: payload.fallback_keys ?? {},
-    userId: matrixUserId,
-    deviceId,
-    publicKey,
-    fallback: true,
-    seenKeys,
-  });
-
-  for (const keyId of Object.keys(fallbackKeys)) {
-    assert(!Object.hasOwn(oneTimeKeys, keyId));
-  }
-
-  const validatedDeviceKeys = structuredClone(deviceKeys);
-
-  const bundleDigest = createHash('sha256')
-    .update(
-      canonicalJson({
-        device_keys: validatedDeviceKeys,
-
-        one_time_keys: oneTimeKeys,
-
-        fallback_keys: fallbackKeys,
-      }),
-    )
-    .digest('hex');
-
   return {
     matrixUserId,
-
     signingKey,
-
     agreementKey,
+    publicKey,
+  };
+}
+
+/* ========================================
+   SIGNED PREKEY VALIDATION
+   ======================================== */
+
+function validateSignedKeys({
+  keys,
+  userId,
+  deviceId,
+  publicKey,
+  fallback,
+  seenKeys,
+  allowEmpty = false,
+}) {
+  assert(isRecord(keys));
+
+  const entries = Object.entries(keys);
+
+  assert(entries.length <= (fallback ? 1 : MAX_ONE_TIME_KEYS));
+
+  if (!fallback && !allowEmpty) {
+    assert(entries.length > 0);
+  }
+
+  const validated = {};
+
+  for (const [keyId, object] of entries) {
+    assert(KEY_ID_PATTERN.test(keyId));
+
+    assert(hasExactFields(object, ['key', 'signatures'], ['fallback']));
+
+    if (fallback) {
+      assert(object.fallback === true);
+    } else {
+      assert(object.fallback === undefined || object.fallback === false);
+    }
+
+    const rawKey = decodeBase64(object.key, 32);
+
+    assert(!rawKey.every((byte) => byte === 0));
+
+    assert(!seenKeys.has(object.key));
+
+    seenKeys.add(object.key);
+
+    verifySignedObject(object, userId, deviceId, publicKey);
+
+    validated[keyId] = structuredClone(object);
+  }
+
+  return validated;
+}
+
+function validatePrekeys({ deviceId, identity, oneTimeKeys, fallbackKeys, allowEmpty }) {
+  const seenKeys = new Set([identity.agreementKey]);
+
+  const validatedOneTimeKeys = validateSignedKeys({
+    keys: oneTimeKeys,
+
+    userId: identity.matrixUserId,
+
+    deviceId,
+
+    publicKey: identity.publicKey,
+
+    fallback: false,
+
+    seenKeys,
+
+    allowEmpty,
+  });
+
+  const validatedFallbackKeys = validateSignedKeys({
+    keys: fallbackKeys,
+
+    userId: identity.matrixUserId,
+
+    deviceId,
+
+    publicKey: identity.publicKey,
+
+    fallback: true,
+
+    seenKeys,
+  });
+
+  for (const keyId of Object.keys(validatedFallbackKeys)) {
+    assert(!Object.hasOwn(validatedOneTimeKeys, keyId));
+  }
+
+  return {
+    oneTimeKeys: validatedOneTimeKeys,
+    fallbackKeys: validatedFallbackKeys,
+  };
+}
+
+/* ========================================
+   INITIAL DEVICE REGISTRATION
+   ======================================== */
+
+export function validateInitialKeyBundle({ accountId, deviceId, payload }) {
+  assert(
+    hasExactFields(
+      payload,
+
+      ['device_keys', 'one_time_keys'],
+
+      ['fallback_keys'],
+    ),
+  );
+
+  const identity = validateDeviceIdentity({
+    accountId,
+    deviceId,
+    deviceKeys: payload.device_keys,
+  });
+
+  const { oneTimeKeys, fallbackKeys } = validatePrekeys({
+    deviceId,
+
+    identity,
+
+    oneTimeKeys: payload.one_time_keys,
+
+    fallbackKeys: payload.fallback_keys === undefined ? {} : payload.fallback_keys,
+
+    allowEmpty: false,
+  });
+
+  const validatedDeviceKeys = structuredClone(payload.device_keys);
+
+  const bundleDigest = signedKeyDigest({
+    device_keys: validatedDeviceKeys,
+
+    one_time_keys: oneTimeKeys,
+
+    fallback_keys: fallbackKeys,
+  });
+
+  return {
+    matrixUserId: identity.matrixUserId,
+
+    signingKey: identity.signingKey,
+
+    agreementKey: identity.agreementKey,
 
     deviceKeys: validatedDeviceKeys,
 
@@ -299,4 +336,57 @@ export function validateInitialKeyBundle({ accountId, deviceId, payload }) {
 
     bundleDigest,
   };
+}
+
+/* ========================================
+   SUBSEQUENT KEY REPLENISHMENT
+   ======================================== */
+
+export function validateKeyReplenishment({ device, payload }) {
+  /*
+   * Replenishment must never replace
+   * the registered device identity.
+   */
+
+  assert(
+    hasExactFields(
+      payload,
+
+      [],
+
+      ['one_time_keys', 'fallback_keys'],
+    ),
+  );
+
+  const storedDeviceKeys = JSON.parse(device.deviceKeys);
+
+  const identity = validateDeviceIdentity({
+    accountId: String(device.userId),
+
+    deviceId: device.deviceId,
+
+    deviceKeys: storedDeviceKeys,
+  });
+
+  assert(
+    identity.signingKey === device.signingKey &&
+      identity.agreementKey === device.agreementKey &&
+      identity.matrixUserId === device.matrixUserId,
+  );
+
+  const result = validatePrekeys({
+    deviceId: device.deviceId,
+
+    identity,
+
+    oneTimeKeys: payload.one_time_keys === undefined ? {} : payload.one_time_keys,
+
+    fallbackKeys: payload.fallback_keys === undefined ? {} : payload.fallback_keys,
+
+    allowEmpty: true,
+  });
+
+  assert(Object.keys(result.oneTimeKeys).length + Object.keys(result.fallbackKeys).length > 0);
+
+  return result;
 }

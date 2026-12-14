@@ -31,7 +31,8 @@
     "test:devices": "node --test client/tests/deviceSessions.test.js",
     "test:crypto-identity": "node --test client/tests/cryptoIdentity.test.js",
     "test:crypto-devices": "node --env-file=server/.env --test server/tests/cryptoDevice.integration.test.js",
-    "test:crypto-registration": "node --test client/tests/cryptoRegistration.test.js"
+    "test:crypto-registration": "node --test client/tests/cryptoRegistration.test.js",
+    "test:crypto-inventory": "node --env-file=server/.env --test server/tests/cryptoKeyInventory.integration.test.js"
   },
   "workspaces": [
     "client",
