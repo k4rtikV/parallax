@@ -4,6 +4,7 @@ import ParallaxWordmark from '../branding/ParallaxWordmark.jsx';
 import FilesWorkspace from '../files/FilesWorkspace.jsx';
 import SettingsWorkspace from '../settings/SettingsWorkspace.jsx';
 import InlineNotice from '../feedback/InlineNotice.jsx';
+import CryptoStorePanel from '../crypto/CryptoStorePanel.jsx';
 
 import useShellViewport from '../../hooks/useShellViewport.js';
 
@@ -143,12 +144,18 @@ function AppTopbar({ activePage, account, onNavigate, onLogout, logoutPending })
 }
 
 /* ========================================
-   AUTHENTICATED EMPTY WORKSPACE
+   AUTHENTICATED CHAT WORKSPACE
    ======================================== */
 
-function EmptyChatWorkspace() {
+function EmptyChatWorkspace({
+  account,
+  sessionId,
+  sessionRevision,
+  sessionBusy,
+  onSessionInvalidated,
+}) {
   return (
-    <div className="chat-workspace">
+    <div className="chat-workspace crypto-chat-workspace">
       <aside className="conversation-pane" aria-label="Conversations">
         <div className="conversation-pane__header">
           <h2 className="conversation-pane__title">Conversations</h2>
@@ -178,35 +185,19 @@ function EmptyChatWorkspace() {
           <div className="conversation-list__empty">
             <strong>No conversations yet</strong>
 
-            <p>User discovery and messaging are not available yet.</p>
+            <p>User discovery and encrypted messaging are not available yet.</p>
           </div>
         </div>
       </aside>
 
-      <section className="message-workspace" aria-label="Message workspace">
-        <div className="message-workspace__empty">
-          <svg
-            width="44"
-            height="44"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9.5 9.5 0 0 1-4-.9L3 21l1.9-5a8.4 8.4 0 0 1-1-4.5A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z" />
-
-            <path d="M8 11h8M8 14h5" />
-          </svg>
-
-          <h2>You're signed in.</h2>
-
-          <p>
-            Private conversations will become available when encrypted messaging is implemented.
-          </p>
-        </div>
+      <section className="message-workspace" aria-label="Encryption workspace">
+        <CryptoStorePanel
+          account={account}
+          sessionId={sessionId}
+          sessionRevision={sessionRevision}
+          disabled={sessionBusy}
+          onSessionInvalidated={onSessionInvalidated}
+        />
       </section>
     </div>
   );
@@ -387,7 +378,13 @@ function AppShell({
           {PreviewChatWorkspace ? (
             <PreviewChatWorkspace chatData={chatData} setChatData={setChatData} />
           ) : (
-            <EmptyChatWorkspace />
+            <EmptyChatWorkspace
+              account={displayAccount}
+              sessionId={sessionId}
+              sessionRevision={sessionRevision}
+              sessionBusy={logoutPending}
+              onSessionInvalidated={onSessionInvalidated}
+            />
           )}
         </div>
 

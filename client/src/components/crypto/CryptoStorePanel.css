@@ -1,0 +1,244 @@
+.crypto-store-panel {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+
+  width: min(100%, 460px);
+  margin: auto;
+  padding: 24px;
+
+  gap: 18px;
+
+  color: var(--color-text);
+}
+
+/* ========================================
+   ICON AND HEADING
+   ======================================== */
+
+.crypto-store-panel__icon {
+  display: grid;
+  place-items: center;
+
+  width: 72px;
+  height: 72px;
+
+  border: 1px solid var(--color-primary-border);
+  border-radius: 18px;
+
+  background: var(--color-surface);
+  color: var(--color-primary);
+}
+
+.crypto-store-panel__header {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+
+.crypto-store-panel__header h2 {
+  margin: 0;
+
+  font-size: 1.4rem;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+
+.crypto-store-panel__header p {
+  margin: 0;
+
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+
+/* ========================================
+   PASSPHRASE FORM
+   ======================================== */
+
+.crypto-store-panel__form {
+  display: grid;
+  width: 100%;
+  gap: 12px;
+}
+
+.crypto-store-panel__form > label {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.crypto-store-panel__form > input {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+
+  padding: 12px;
+
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-sm);
+
+  background: var(--color-surface);
+  color: var(--color-text);
+
+  font-size: 0.9rem;
+}
+
+.crypto-store-panel__form > input:focus {
+  border-color: var(--color-primary);
+}
+
+.crypto-store-panel__visibility {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.crypto-store-panel__visibility input {
+  accent-color: var(--color-primary);
+}
+
+/* ========================================
+   BUTTONS
+   ======================================== */
+
+.crypto-store-panel__button {
+  min-height: 44px;
+  padding: 10px 14px;
+
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-sm);
+
+  background: transparent;
+  color: var(--color-primary);
+
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.crypto-store-panel__button--primary {
+  background: var(--color-primary);
+  color: var(--color-background);
+}
+
+.crypto-store-panel__button:not(:disabled):hover {
+  border-color: var(--color-primary-hover);
+}
+
+.crypto-store-panel__button--primary:not(:disabled):hover {
+  background: var(--color-primary-hover);
+}
+
+.crypto-store-panel__button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ========================================
+   UNLOCKED IDENTITY
+   ======================================== */
+
+.crypto-store-panel__details {
+  display: grid;
+  width: 100%;
+
+  gap: 14px;
+  padding: 16px;
+
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+
+  background: var(--color-surface);
+}
+
+.crypto-store-panel__details > div {
+  display: grid;
+  gap: 6px;
+}
+
+.crypto-store-panel__details span {
+  color: var(--color-text-secondary);
+
+  font-size: 0.75rem;
+}
+
+.crypto-store-panel__details strong {
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.crypto-store-panel__details code {
+  color: var(--color-primary);
+
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+/* ========================================
+   FEEDBACK
+   ======================================== */
+
+.crypto-store-panel__warning,
+.crypto-store-panel__error,
+.crypto-store-panel__note {
+  margin: 0;
+
+  font-size: 0.75rem;
+  line-height: 1.6;
+
+  overflow-wrap: anywhere;
+}
+
+.crypto-store-panel__warning {
+  padding: 12px;
+
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+
+  color: var(--color-text-secondary);
+}
+
+.crypto-store-panel__error {
+  width: 100%;
+  padding: 12px;
+
+  border: 1px solid #f8717155;
+  border-radius: var(--radius-sm);
+
+  background: #f8717108;
+  color: var(--color-error);
+}
+
+.crypto-store-panel__note {
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+/* ========================================
+   AUTHENTICATED CHAT WORKSPACE
+   ======================================== */
+
+.crypto-chat-workspace .message-workspace {
+  overflow-y: auto;
+}
+
+.crypto-chat-workspace .crypto-store-panel {
+  flex-shrink: 0;
+}
+
+/* ========================================
+   MOBILE ENCRYPTION SETUP
+   ======================================== */
+
+@media (max-width: 700px) {
+  .crypto-chat-workspace .conversation-pane {
+    display: none;
+  }
+
+  .crypto-chat-workspace:not(.has-selection) .message-workspace {
+    display: flex;
+  }
+
+  .crypto-store-panel {
+    padding: 16px;
+  }
+}
