@@ -49,6 +49,24 @@ function CryptoIcon({ unlocked }) {
   );
 }
 
+function Detail({ label, children }) {
+  return (
+    <div>
+      <span>{label}</span>
+
+      {children}
+    </div>
+  );
+}
+
+function getFallbackLabel(inventory) {
+  if (inventory.fallbackKeyId === null) {
+    return 'Not available';
+  }
+
+  return inventory.fallbackUsed ? 'Used — rotation pending' : 'Available';
+}
+
 function CryptoStorePanel({
   account,
   sessionId,
@@ -62,7 +80,7 @@ function CryptoStorePanel({
 
   const [phase, setPhase] = useState('locked');
 
-  const [registration, setRegistration] = useState(null);
+  const [maintenance, setMaintenance] = useState(null);
 
   const [passphrase, setPassphrase] = useState('');
 
@@ -82,12 +100,12 @@ function CryptoStorePanel({
 
   const isSetup = !identity;
 
-  const unlocked = phase === 'unlocked' && Boolean(registration);
+  const unlocked = phase === 'unlocked' && Boolean(maintenance?.proofVerified);
 
   const pending = phase === 'opening';
 
   /* ========================================
-     LOCK AND CLEAN UP CRYPTO ENGINE
+     CRYPTO ENGINE CLEANUP
      ======================================== */
 
   const stopCrypto = useCallback((updateInterface = true) => {
@@ -122,7 +140,7 @@ function CryptoStorePanel({
     if (updateInterface) {
       setPhase('locked');
 
-      setRegistration(null);
+      setMaintenance(null);
 
       setPassphrase('');
 
@@ -133,7 +151,7 @@ function CryptoStorePanel({
   }, []);
 
   /* ========================================
-     APPLICATION LIFECYCLE
+     PAGE AND SESSION LIFECYCLE
      ======================================== */
 
   useEffect(() => {
@@ -166,10 +184,10 @@ function CryptoStorePanel({
     stopCrypto();
 
     setLocalState(readIdentityState(accountId));
-  }, [accountId, disabled, sessionRevision, stopCrypto]);
+  }, [accountId, disabled, sessionId, sessionRevision, stopCrypto]);
 
   /* ========================================
-     SETUP, UNLOCK AND REGISTER
+     UNLOCK, REGISTER AND SYNCHRONIZE
      ======================================== */
 
   async function handleSubmit(event) {
@@ -205,11 +223,6 @@ function CryptoStorePanel({
     attemptRef.current = controller;
 
     setPhase('opening');
-
-    /*
-     * Remove the passphrase from visible
-     * React form state while opening.
-     */
 
     let submittedPassphrase = passphrase;
 
@@ -248,7 +261,7 @@ function CryptoStorePanel({
         error: '',
       });
 
-      setRegistration(lease.registration);
+      setMaintenance(lease.maintenance);
 
       setPhase('unlocked');
     } catch (requestError) {
@@ -260,7 +273,7 @@ function CryptoStorePanel({
 
       setLocalState(readIdentityState(accountId));
 
-      setRegistration(null);
+      setMaintenance(null);
 
       setPhase('locked');
 
@@ -300,7 +313,7 @@ function CryptoStorePanel({
   }
 
   /* ========================================
-     ENCRYPTION INTERFACE
+     INTERFACE
      ======================================== */
 
   return (
@@ -326,7 +339,7 @@ function CryptoStorePanel({
 
         <p>
           {unlocked
-            ? 'Your local cryptographic identity is available and registered with Parallax.'
+            ? 'Your local cryptographic identity is registered and its key inventory is synchronized.'
             : isSetup
               ? 'Create a protected cryptographic identity for this browser.'
               : 'Unlock your existing cryptographic identity using your encryption passphrase.'}
@@ -345,47 +358,41 @@ function CryptoStorePanel({
         </div>
       ) : unlocked ? (
         <div className="crypto-store-panel__details">
-          <div>
-            <span>Account</span>
-
+          <Detail label="Account">
             <strong>{account.username}</strong>
-          </div>
+          </Detail>
 
-          <div>
-            <span>Cryptographic device</span>
-
+          <Detail label="Cryptographic device">
             <code>{identity.deviceId}</code>
-          </div>
+          </Detail>
 
-          <div>
-            <span>Local key storage</span>
-
+          <Detail label="Local key storage">
             <strong>Unlocked</strong>
-          </div>
+          </Detail>
 
-          <div>
-            <span>Server device registration</span>
-
+          <Detail label="Server device registration">
             <strong>Registered — unverified</strong>
-          </div>
+          </Detail>
 
-          <div>
-            <span>Initial signed one-time keys</span>
+          <Detail label="Device signing-key possession">
+            <strong>Confirmed</strong>
+          </Detail>
 
-            <strong>{registration.device.oneTimeKeyCount}</strong>
-          </div>
+          <Detail label="Available signed one-time keys">
+            <strong>{maintenance.inventory.availableOneTimeKeys}</strong>
+          </Detail>
 
-          <div>
-            <span>Device trust</span>
+          <Detail label="Fallback key">
+            <strong>{getFallbackLabel(maintenance.inventory)}</strong>
+          </Detail>
 
+          <Detail label="Key inventory">
+            <strong>Synchronized on unlock</strong>
+          </Detail>
+
+          <Detail label="Device trust">
             <strong>Pending authorization</strong>
-          </div>
-
-          {registration.keyMaintenancePending && (
-            <p className="crypto-store-panel__warning">
-              Additional key maintenance is pending. Existing registration remains unchanged.
-            </p>
-          )}
+          </Detail>
 
           <button type="button" className="crypto-store-panel__button" onClick={lockEncryption}>
             Lock encryption
@@ -452,7 +459,7 @@ function CryptoStorePanel({
             disabled={disabled || pending || !passphrase}
           >
             {pending
-              ? 'Opening storage and verifying registration…'
+              ? 'Unlocking and synchronizing keys…'
               : isSetup
                 ? 'Initialize encryption'
                 : 'Unlock encryption'}
@@ -467,8 +474,8 @@ function CryptoStorePanel({
       )}
 
       <p className="crypto-store-panel__note">
-        Device registration does not establish cryptographic trust. Encrypted messaging and device
-        authorization are not available yet.
+        Device signing-key possession does not establish cryptographic trust. Encrypted messaging
+        and device authorization are not available yet.
       </p>
     </section>
   );

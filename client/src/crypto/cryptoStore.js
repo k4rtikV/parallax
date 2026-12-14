@@ -9,6 +9,8 @@ import { acquireCryptoOwnership } from './cryptoOwnership.js';
 
 import { registerLocalCryptoDevice } from './cryptoRegistration.js';
 
+import { maintainCryptoKeys } from './cryptoMaintenance.js';
+
 import { ensureCurrentIdentity } from '../api/authApi.js';
 
 let sdkPromise;
@@ -54,7 +56,7 @@ function assertMatchingKeys(expected, actual) {
 }
 
 /* ========================================
-   OPEN PROTECTED CRYPTO STORE
+   PROTECTED CRYPTO-STORE LIFECYCLE
    ======================================== */
 
 export async function openCryptoStore({ accountId, sessionId, passphrase, mode, signal }) {
@@ -110,7 +112,7 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
     signal?.throwIfAborted();
 
     /* ====================================
-       OPEN EXISTING PROTECTED KEY STORAGE
+       OPEN PROTECTED STORAGE
        ==================================== */
 
     try {
@@ -145,14 +147,6 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
 
     signal?.throwIfAborted();
 
-    /*
-     * Persist local identity before sending
-     * registration over the network.
-     *
-     * A network failure must not cause the
-     * next attempt to generate another device.
-     */
-
     const metadata =
       existing ??
       saveCryptoIdentity(accountId, {
@@ -161,7 +155,7 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
       });
 
     /* ====================================
-       REGISTER CRYPTOGRAPHIC DEVICE
+       INITIAL DEVICE REGISTRATION
        ==================================== */
 
     const registration = await registerLocalCryptoDevice({
@@ -176,12 +170,35 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
       signal,
     });
 
+    signal?.throwIfAborted();
+
+    /* ====================================
+       VERIFY DEVICE AND SYNCHRONIZE KEYS
+       ==================================== */
+
+    const maintenance = await maintainCryptoKeys({
+      machine,
+
+      sdk,
+
+      identity: metadata,
+
+      sessionId,
+
+      signal,
+    });
+
+    /*
+     * Verify authentication once more
+     * after all asynchronous operations.
+     */
+
     await ensureCurrentIdentity(expectedIdentity);
 
     signal?.throwIfAborted();
 
     /* ====================================
-       RETURN PROTECTED ENGINE LEASE
+       PROTECTED ENGINE LEASE
        ==================================== */
 
     let closed = false;
@@ -191,15 +208,12 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
 
       registration,
 
+      maintenance,
+
       async close() {
         if (closed) return;
 
         closed = true;
-
-        /*
-         * Close the engine before allowing
-         * another tab to acquire its store.
-         */
 
         machine.close();
 

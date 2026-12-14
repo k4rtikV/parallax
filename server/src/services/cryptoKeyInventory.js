@@ -12,13 +12,11 @@ import { ApiError } from '../errors/ApiError.js';
 const MAX_RETRIES = 32;
 
 const ACCOUNT_PATTERN = /^[a-f0-9]{24}$/;
-
 const DEVICE_PATTERN = /^[A-F0-9]{32}$/;
 
 const KEY_ID_PATTERN = /^signed_curve25519:[A-Za-z0-9+/_=-]{1,128}$/;
 
 const KEY_PATTERN = /^[A-Za-z0-9+/]{43}$/;
-
 const DIGEST_PATTERN = /^[a-f0-9]{64}$/;
 
 function inventoryCorrupted() {
@@ -68,17 +66,26 @@ function fallbackChanged() {
 function createEntry(id, signedKey, kind) {
   return {
     id,
-
     key: signedKey.key,
-
     digest: signedKeyDigest(signedKey),
-
     kind,
 
     state: kind === 'one-time' ? 'available' : 'fallback-ready',
 
     signedJson: canonicalJson(signedKey),
   };
+}
+
+/*
+ * Matrix fallback keys and one-time keys
+ * have independent identifier namespaces.
+ *
+ * Preserve the original protocol key ID.
+ * Use the composite identity internally.
+ */
+
+function getEntryIdentity(entry) {
+  return `${entry.kind}:${entry.id}`;
 }
 
 function isActiveFallback(entry) {
@@ -118,7 +125,6 @@ function summarizeInventory(revision, entries) {
 
 function validateStoredInventory(device) {
   const revision = device.inventoryRevision;
-
   const entries = device.keyInventory?.entries;
 
   if (
@@ -130,7 +136,13 @@ function validateStoredInventory(device) {
     throw inventoryCorrupted();
   }
 
-  const ids = new Set();
+  /*
+   * IDs are unique within their key type.
+   * Public key material is unique across
+   * the entire device inventory.
+   */
+
+  const identities = new Set();
 
   const keys = new Set([device.agreementKey]);
 
@@ -144,16 +156,10 @@ function validateStoredInventory(device) {
       typeof entry.key !== 'string' ||
       !KEY_PATTERN.test(entry.key) ||
       typeof entry.digest !== 'string' ||
-      !DIGEST_PATTERN.test(entry.digest) ||
-      ids.has(entry.id) ||
-      keys.has(entry.key)
+      !DIGEST_PATTERN.test(entry.digest)
     ) {
       throw inventoryCorrupted();
     }
-
-    ids.add(entry.id);
-
-    keys.add(entry.key);
 
     const validState =
       entry.kind === 'one-time'
@@ -164,6 +170,15 @@ function validateStoredInventory(device) {
     if (!validState) {
       throw inventoryCorrupted();
     }
+
+    const identity = getEntryIdentity(entry);
+
+    if (identities.has(identity) || keys.has(entry.key)) {
+      throw inventoryCorrupted();
+    }
+
+    identities.add(identity);
+    keys.add(entry.key);
 
     if (isActiveFallback(entry)) {
       activeFallbacks += 1;
@@ -179,7 +194,16 @@ function validateStoredInventory(device) {
       try {
         const signedKey = JSON.parse(entry.signedJson);
 
-        if (signedKey.key !== entry.key || signedKeyDigest(signedKey) !== entry.digest) {
+        const correctKind =
+          entry.kind === 'fallback'
+            ? signedKey.fallback === true
+            : signedKey.fallback === undefined || signedKey.fallback === false;
+
+        if (
+          !correctKind ||
+          signedKey.key !== entry.key ||
+          signedKeyDigest(signedKey) !== entry.digest
+        ) {
           throw inventoryCorrupted();
         }
       } catch {
@@ -210,7 +234,6 @@ function createInitialInventory(device) {
   try {
     bundle = validateInitialKeyBundle({
       accountId: String(device.userId),
-
       deviceId: device.deviceId,
 
       payload: {
@@ -301,9 +324,6 @@ async function loadInventory(options) {
     const initial = createInitialInventory(device);
 
     /*
-     * Exactly one competing operation
-     * can initialize the inventory.
-     *
      * Never rebuild an initialized inventory
      * from the original registration bundle.
      */
@@ -324,7 +344,6 @@ async function loadInventory(options) {
       {
         $set: {
           inventoryRevision: 0,
-
           keyInventory: initial,
         },
       },
@@ -337,12 +356,6 @@ async function loadInventory(options) {
     if (!result.acknowledged) {
       throw inventoryBusy();
     }
-
-    /*
-     * Reload the authoritative inventory.
-     * Another operation may already have
-     * consumed a key after initialization.
-     */
   }
 
   throw inventoryBusy();
@@ -360,9 +373,7 @@ async function commitInventory({ model, device, revision, entries }) {
   const result = await model.updateOne(
     {
       _id: device._id,
-
       userId: device.userId,
-
       deviceId: device.deviceId,
 
       inventoryRevision: revision,
@@ -401,26 +412,17 @@ export async function getCryptoKeyInventory({ userId, deviceId, model = CryptoDe
     model,
   });
 
-  return summarizeInventory(
-    inventory.revision,
-
-    inventory.entries,
-  );
+  return summarizeInventory(inventory.revision, inventory.entries);
 }
 
 /* ========================================
    INTERNAL ATOMIC KEY CLAIM
 
    NOT AN AUTHORIZED HTTP OPERATION.
-
-   Do not expose this until device trust,
-   caller-device authentication and
-   conversation authorization are ready.
    ======================================== */
 
 export async function claimCryptoKey({
   userId,
-
   deviceId,
 
   allowFallback = false,
@@ -455,13 +457,6 @@ export async function claimCryptoKey({
     if (isFallback) {
       selected.state = 'fallback-used';
     } else {
-      /*
-       * Keep a compact permanent record
-       * of the consumed key.
-       *
-       * Never make it available again.
-       */
-
       selected.state = 'consumed';
 
       delete selected.signedJson;
@@ -469,35 +464,21 @@ export async function claimCryptoKey({
 
     const committed = await commitInventory({
       model,
-
       device: inventory.device,
-
       revision: inventory.revision,
-
       entries,
     });
 
     if (!committed) {
-      /*
-       * A competing request won.
-       * Reload and select another key.
-       */
-
       continue;
     }
 
     return {
       keyId: selected.id,
-
       signedKey,
-
       fallback: isFallback,
 
-      inventory: summarizeInventory(
-        inventory.revision + 1,
-
-        entries,
-      ),
+      inventory: summarizeInventory(inventory.revision + 1, entries),
     };
   }
 
@@ -509,25 +490,35 @@ export async function claimCryptoKey({
    ======================================== */
 
 function findExistingEntry(entries, candidate) {
-  const existing = entries.find((entry) => entry.id === candidate.id);
+  const identity = getEntryIdentity(candidate);
+
+  /*
+   * Match BOTH the key type and the ID.
+   *
+   * A fallback key may legitimately have
+   * the same protocol ID as a one-time key.
+   */
+
+  const existing = entries.find((entry) => getEntryIdentity(entry) === identity);
 
   if (existing) {
-    if (
-      existing.digest !== candidate.digest ||
-      existing.key !== candidate.key ||
-      existing.kind !== candidate.kind
-    ) {
+    if (existing.digest !== candidate.digest || existing.key !== candidate.key) {
       throw keyConflict();
     }
 
     /*
-     * An identical upload retry is harmless,
-     * even after its key has been consumed
-     * or its fallback key retired.
+     * Identical upload retries must not
+     * reactivate consumed or retired keys.
      */
 
     return existing;
   }
+
+  /*
+   * Actual public key material must never
+   * be reused under a different identity,
+   * including across key types.
+   */
 
   if (entries.some((entry) => entry.key === candidate.key)) {
     throw keyConflict();
@@ -551,13 +542,9 @@ function ensureCapacity(entries) {
 
 export async function replenishCryptoKeys({
   userId,
-
   deviceId,
-
   payload,
-
   expectedFallbackId,
-
   model = CryptoDevice,
 }) {
   for (let attempt = 0; attempt < MAX_RETRIES; attempt += 1) {
@@ -569,7 +556,6 @@ export async function replenishCryptoKeys({
 
     const validated = validateKeyReplenishment({
       device: inventory.device,
-
       payload,
     });
 
@@ -591,7 +577,7 @@ export async function replenishCryptoKeys({
       changed = true;
     }
 
-    /* Rotate the fallback key, if supplied. */
+    /* Rotate or initialize the fallback key. */
 
     for (const [id, signedKey] of Object.entries(validated.fallbackKeys)) {
       const candidate = createEntry(id, signedKey, 'fallback');
@@ -601,14 +587,6 @@ export async function replenishCryptoKeys({
       }
 
       const current = getActiveFallback(entries);
-
-      /*
-       * A stale upload must not retire
-       * a newer fallback key.
-       *
-       * Pass null explicitly if there
-       * was no previous fallback key.
-       */
 
       if (expectedFallbackId !== (current?.id ?? null)) {
         throw fallbackChanged();
@@ -628,20 +606,13 @@ export async function replenishCryptoKeys({
     ensureCapacity(entries);
 
     if (!changed) {
-      return summarizeInventory(
-        inventory.revision,
-
-        inventory.entries,
-      );
+      return summarizeInventory(inventory.revision, inventory.entries);
     }
 
     const committed = await commitInventory({
       model,
-
       device: inventory.device,
-
       revision: inventory.revision,
-
       entries,
     });
 
@@ -649,11 +620,7 @@ export async function replenishCryptoKeys({
       continue;
     }
 
-    return summarizeInventory(
-      inventory.revision + 1,
-
-      entries,
-    );
+    return summarizeInventory(inventory.revision + 1, entries);
   }
 
   throw inventoryBusy();

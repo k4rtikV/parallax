@@ -12,6 +12,8 @@ import { requireDevelopmentOrigin, requireJson } from '../middleware/authSecurit
 
 import { registerCryptoDevice, listCryptoDevices } from '../services/cryptoDeviceService.js';
 
+import { createCryptoMaintenanceRouter } from './cryptoMaintenanceRoutes.js';
+
 import { ApiError, sendApiError } from '../errors/ApiError.js';
 
 const DEVICE_PATTERN = /^[A-F0-9]{32}$/;
@@ -39,12 +41,6 @@ export function createCryptoRouter({
     inflate: false,
   });
 
-  /*
-   * Development-only, in-memory rate limit.
-   * Production-persistent throttling will
-   * be required before public deployment.
-   */
-
   const registrationLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
 
@@ -71,7 +67,7 @@ export function createCryptoRouter({
   });
 
   /* ======================================
-     LIST OWNED CRYPTOGRAPHIC DEVICES
+     LIST REGISTERED DEVICES
      ====================================== */
 
   router.get(
@@ -82,7 +78,11 @@ export function createCryptoRouter({
     requireAuth,
 
     async (req, res) => {
-      const devices = await listCryptoDevices(req.auth.userId, deviceModel);
+      const devices = await listCryptoDevices(
+        req.auth.userId,
+
+        deviceModel,
+      );
 
       return res.status(200).json({
         devices,
@@ -91,7 +91,7 @@ export function createCryptoRouter({
   );
 
   /* ======================================
-     PUBLISH INITIAL SIGNED KEY BUNDLE
+     INITIAL SIGNED KEY PUBLICATION
      ====================================== */
 
   router.put(
@@ -135,15 +135,6 @@ export function createCryptoRouter({
         );
       }
 
-      /*
-       * Reject mutations originating from
-       * a stale browser session.
-       *
-       * This session ID is not a credential.
-       * Authentication still uses the
-       * HttpOnly session cookie.
-       */
-
       if (body.sessionId !== req.auth.sessionId) {
         throw new ApiError(409, 'SESSION_CHANGED', 'Your authenticated session has changed.');
       }
@@ -164,6 +155,17 @@ export function createCryptoRouter({
         one_time_key_counts: result.one_time_key_counts,
       });
     },
+  );
+
+  /* ======================================
+     DEVICE-AUTHENTICATED MAINTENANCE
+     ====================================== */
+
+  router.use(
+    createCryptoMaintenanceRouter({
+      requireAuth,
+      deviceModel,
+    }),
   );
 
   return router;

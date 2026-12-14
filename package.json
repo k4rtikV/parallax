@@ -16,7 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "audit": "npm audit",
-    "check": "npm run lint && npm run format:check && npm run test:auth && npm run test:attachments && npm run test:models && npm run test:passwords && npm run test:sessions && npm run test:auth-client && npm run test:devices && npm run test:crypto-identity && npm run test:crypto-registration && npm run build",
+    "check": "npm run lint && npm run format:check && npm run test:auth && npm run test:attachments && npm run test:models && npm run test:passwords && npm run test:sessions && npm run test:auth-client && npm run test:devices && npm run test:crypto-identity && npm run test:crypto-registration && npm run test:crypto-maintenance && npm run build",
     "test:auth": "node --test shared/tests/auth.test.js",
     "test:attachments": "node --test client/tests/attachmentIndex.test.js",
     "test:models": "node --test server/tests/user.test.js",
@@ -32,7 +32,9 @@
     "test:crypto-identity": "node --test client/tests/cryptoIdentity.test.js",
     "test:crypto-devices": "node --env-file=server/.env --test server/tests/cryptoDevice.integration.test.js",
     "test:crypto-registration": "node --test client/tests/cryptoRegistration.test.js",
-    "test:crypto-inventory": "node --env-file=server/.env --test server/tests/cryptoKeyInventory.integration.test.js"
+    "test:crypto-inventory": "node --env-file=server/.env --test server/tests/cryptoKeyInventory.integration.test.js",
+    "test:crypto-maintenance": "node --test server/tests/deviceProof.test.js client/tests/cryptoMaintenance.test.js",
+    "test:crypto-namespaces": "node --env-file=server/.env --test server/tests/cryptoKeyNamespace.integration.test.js"
   },
   "workspaces": [
     "client",

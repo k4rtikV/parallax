@@ -3,7 +3,6 @@ import { createPublicKey, createHash, verify } from 'node:crypto';
 import { ApiError } from '../errors/ApiError.js';
 
 const ACCOUNT_PATTERN = /^[a-f0-9]{24}$/;
-
 const DEVICE_PATTERN = /^[A-F0-9]{32}$/;
 
 const KEY_ID_PATTERN = /^signed_curve25519:[A-Za-z0-9+/_=-]{1,128}$/;
@@ -70,8 +69,6 @@ function decodeBase64(value, length) {
 
 /* ========================================
    MATRIX CANONICAL JSON
-
-   Restricted to our validated key objects.
    ======================================== */
 
 export function canonicalJson(value) {
@@ -147,13 +144,11 @@ function validateDeviceIdentity({ accountId, deviceId, deviceKeys }) {
   );
 
   const signingKeyId = `ed25519:${deviceId}`;
-
   const agreementKeyId = `curve25519:${deviceId}`;
 
   assert(hasExactFields(deviceKeys.keys, [signingKeyId, agreementKeyId]));
 
   const signingKey = deviceKeys.keys[signingKeyId];
-
   const agreementKey = deviceKeys.keys[agreementKeyId];
 
   const rawSigningKey = decodeBase64(signingKey, 32);
@@ -221,6 +216,11 @@ function validateSignedKeys({
 
     assert(!rawKey.every((byte) => byte === 0));
 
+    /*
+     * Public key material must remain
+     * unique across both key types.
+     */
+
     assert(!seenKeys.has(object.key));
 
     seenKeys.add(object.key);
@@ -240,15 +240,11 @@ function validatePrekeys({ deviceId, identity, oneTimeKeys, fallbackKeys, allowE
     keys: oneTimeKeys,
 
     userId: identity.matrixUserId,
-
     deviceId,
-
     publicKey: identity.publicKey,
 
     fallback: false,
-
     seenKeys,
-
     allowEmpty,
   });
 
@@ -256,19 +252,23 @@ function validatePrekeys({ deviceId, identity, oneTimeKeys, fallbackKeys, allowE
     keys: fallbackKeys,
 
     userId: identity.matrixUserId,
-
     deviceId,
-
     publicKey: identity.publicKey,
 
     fallback: true,
-
     seenKeys,
   });
 
-  for (const keyId of Object.keys(validatedFallbackKeys)) {
-    assert(!Object.hasOwn(validatedOneTimeKeys, keyId));
-  }
+  /*
+   * IMPORTANT:
+   *
+   * Matrix uses separate ID counters for
+   * one-time keys and fallback keys.
+   *
+   * Matching IDs across these namespaces
+   * are valid. Matching public key material
+   * remains prohibited by seenKeys.
+   */
 
   return {
     oneTimeKeys: validatedOneTimeKeys,
@@ -281,15 +281,7 @@ function validatePrekeys({ deviceId, identity, oneTimeKeys, fallbackKeys, allowE
    ======================================== */
 
 export function validateInitialKeyBundle({ accountId, deviceId, payload }) {
-  assert(
-    hasExactFields(
-      payload,
-
-      ['device_keys', 'one_time_keys'],
-
-      ['fallback_keys'],
-    ),
-  );
+  assert(hasExactFields(payload, ['device_keys', 'one_time_keys'], ['fallback_keys']));
 
   const identity = validateDeviceIdentity({
     accountId,
@@ -299,7 +291,6 @@ export function validateInitialKeyBundle({ accountId, deviceId, payload }) {
 
   const { oneTimeKeys, fallbackKeys } = validatePrekeys({
     deviceId,
-
     identity,
 
     oneTimeKeys: payload.one_time_keys,
@@ -313,23 +304,17 @@ export function validateInitialKeyBundle({ accountId, deviceId, payload }) {
 
   const bundleDigest = signedKeyDigest({
     device_keys: validatedDeviceKeys,
-
     one_time_keys: oneTimeKeys,
-
     fallback_keys: fallbackKeys,
   });
 
   return {
     matrixUserId: identity.matrixUserId,
-
     signingKey: identity.signingKey,
-
     agreementKey: identity.agreementKey,
 
     deviceKeys: validatedDeviceKeys,
-
     oneTimeKeys,
-
     fallbackKeys,
 
     oneTimeKeyCount: Object.keys(oneTimeKeys).length,
@@ -343,28 +328,13 @@ export function validateInitialKeyBundle({ accountId, deviceId, payload }) {
    ======================================== */
 
 export function validateKeyReplenishment({ device, payload }) {
-  /*
-   * Replenishment must never replace
-   * the registered device identity.
-   */
-
-  assert(
-    hasExactFields(
-      payload,
-
-      [],
-
-      ['one_time_keys', 'fallback_keys'],
-    ),
-  );
+  assert(hasExactFields(payload, [], ['one_time_keys', 'fallback_keys']));
 
   const storedDeviceKeys = JSON.parse(device.deviceKeys);
 
   const identity = validateDeviceIdentity({
     accountId: String(device.userId),
-
     deviceId: device.deviceId,
-
     deviceKeys: storedDeviceKeys,
   });
 
@@ -376,7 +346,6 @@ export function validateKeyReplenishment({ device, payload }) {
 
   const result = validatePrekeys({
     deviceId: device.deviceId,
-
     identity,
 
     oneTimeKeys: payload.one_time_keys === undefined ? {} : payload.one_time_keys,
