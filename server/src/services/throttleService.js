@@ -12,13 +12,17 @@ export const LOGIN_LIMITS = Object.freeze({
   accountAttempts: 8,
 });
 
-function createRateLimitError(expiresAt) {
+export const DISCOVERY_LIMITS = Object.freeze({ accountAttempts: 30, networkAttempts: 180 });
+
+function createRateLimitError(expiresAt, code) {
   const error = new ApiError(
     429,
 
-    'LOGIN_RATE_LIMITED',
+    code,
 
-    'Too many login attempts. Please try again later.',
+    code === 'DISCOVERY_RATE_LIMITED'
+      ? 'Too many discovery requests. Please try again later.'
+      : 'Too many login attempts. Please try again later.',
   );
 
   error.retryAfter = Math.max(
@@ -42,6 +46,8 @@ async function consumeAttempt(
   limit,
 
   throttleModel,
+
+  code = 'LOGIN_RATE_LIMITED',
 ) {
   const now = Date.now();
 
@@ -105,7 +111,7 @@ async function consumeAttempt(
   }
 
   if (!result.acknowledged || (result.matchedCount !== 1 && result.upsertedCount !== 1)) {
-    throw createRateLimitError(expiresAt);
+    throw createRateLimitError(expiresAt, code);
   }
 }
 
@@ -150,5 +156,22 @@ export async function consumeAccountLoginAttempt(
     LOGIN_LIMITS.accountAttempts,
 
     throttleModel,
+  );
+}
+
+export async function consumeDiscoveryAttempt(userId, throttleModel = AuthThrottle) {
+  await consumeAttempt(
+    'discovery-account',
+    userId,
+    DISCOVERY_LIMITS.accountAttempts,
+    throttleModel,
+    'DISCOVERY_RATE_LIMITED',
+  );
+  await consumeAttempt(
+    'discovery-network',
+    'development-loopback',
+    DISCOVERY_LIMITS.networkAttempts,
+    throttleModel,
+    'DISCOVERY_RATE_LIMITED',
   );
 }

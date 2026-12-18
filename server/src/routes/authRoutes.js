@@ -11,7 +11,11 @@ import {
   revokeAllSessions,
 } from '../services/sessionLifecycleService.js';
 
-import { consumeNetworkLoginAttempt } from '../services/throttleService.js';
+import {
+  consumeNetworkLoginAttempt,
+  consumeDiscoveryAttempt,
+} from '../services/throttleService.js';
+import { parseDiscoveryRequest, discoverUser } from '../services/userDiscoveryService.js';
 
 import { getSessionModel } from '../models/Session.js';
 
@@ -218,6 +222,24 @@ export function createAuthRouter({
   );
 
   /* ======================================
+     EXACT USERNAME DISCOVERY
+     ====================================== */
+
+  router.post(
+    '/discover',
+    requireDevelopmentOrigin,
+    requireAuthWithoutRenewal,
+    requireJson,
+    parseCredentials,
+    async (req, res) => {
+      await consumeDiscoveryAttempt(req.auth.userId, throttleModel);
+      const username = parseDiscoveryRequest(req.body, req.auth);
+      const user = await discoverUser(username, req.auth, userModel);
+      return res.status(200).json({ user, sessionId: req.auth.sessionId });
+    },
+  );
+
+  /* ======================================
      ACTIVE SESSION LIST
      ====================================== */
 
@@ -370,7 +392,10 @@ export function createAuthRouter({
      ====================================== */
 
   router.use((error, _req, res, next) => {
-    if (error instanceof ApiError && error.code === 'LOGIN_RATE_LIMITED') {
+    if (
+      error instanceof ApiError &&
+      ['LOGIN_RATE_LIMITED', 'DISCOVERY_RATE_LIMITED'].includes(error.code)
+    ) {
       res.set(
         'Retry-After',
 

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { summarizeAttachments } from '../../utils/attachmentIndex.js';
 
@@ -552,6 +553,98 @@ function SettingsWorkspace({
 }) {
   const [section, setSection] = useState('account');
 
+  const stageRef = useRef(null);
+  const trackRef = useRef(null);
+  const snapshotRef = useRef(null);
+  const faceRef = useRef(null);
+  const cancelRef = useRef(null);
+
+  useLayoutEffect(() => {
+    return () => cancelRef.current?.();
+  }, [active, motionEnabled, systemReducedMotion, motionPreference]);
+
+  function selectSection(next) {
+    if (!active || next === section) return;
+    cancelRef.current?.();
+
+    const stage = stageRef.current;
+    const track = trackRef.current;
+    const snapshot = snapshotRef.current;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const depth = stage.getBoundingClientRect().width / 2;
+    if (
+      !motionEnabled ||
+      motionPreference === 'reduced' ||
+      systemReducedMotion ||
+      media.matches ||
+      !track.animate ||
+      !depth
+    ) {
+      setSection(next);
+      return;
+    }
+
+    // Keep only one live panel, including when leaving Devices.
+    const current = faceRef.current;
+    const copy = current.cloneNode(true);
+    copy.querySelectorAll('[id], [name], [aria-labelledby]').forEach((node) => {
+      node.removeAttribute('id');
+      node.removeAttribute('name');
+      node.removeAttribute('aria-labelledby');
+    });
+    snapshot.replaceChildren(copy);
+    copy.scrollTop = current.scrollTop;
+    const index = (id) => SECTIONS.findIndex((item) => item.id === id);
+    const angle = index(next) > index(section) ? 90 : -90;
+    const animations = [];
+
+    function finish() {
+      if (cancelRef.current !== finish) return;
+      cancelRef.current = null;
+      window.removeEventListener('resize', finish);
+      window.visualViewport?.removeEventListener('resize', finish);
+      media.removeEventListener('change', finish);
+      animations.forEach((animation) => animation.cancel());
+      snapshot.replaceChildren();
+      stage.inert = false;
+      stage.classList.remove('is-turning');
+      stage.style.removeProperty('--settings-depth');
+      stage.style.removeProperty('--settings-angle');
+    }
+
+    cancelRef.current = finish;
+    stage.inert = true;
+    stage.style.setProperty('--settings-depth', depth + 'px');
+    stage.style.setProperty('--settings-angle', angle + 'deg');
+    stage.classList.add('is-turning');
+    window.addEventListener('resize', finish);
+    window.visualViewport?.addEventListener('resize', finish);
+    media.addEventListener('change', finish);
+
+    flushSync(() => setSection(next));
+    if (cancelRef.current !== finish) return;
+
+    // Match Files / CubeView for both directions.
+    const options = { duration: 450, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'both' };
+    const clear = { filter: 'blur(0px)', opacity: 1 };
+    const blurred = { filter: 'blur(4px)', opacity: 0.65 };
+    try {
+      animations.push(
+        track.animate(
+          [0, -angle].map((degrees) => ({
+            transform: 'translateZ(' + -depth + 'px) rotateY(' + degrees + 'deg)',
+          })),
+          options,
+        ),
+      );
+      animations.push(copy.animate([clear, blurred], options));
+      animations.push(faceRef.current.animate([blurred, clear], options));
+      Promise.allSettled(animations.map((animation) => animation.finished)).then(finish);
+    } catch {
+      finish();
+    }
+  }
+
   let content;
 
   /* ========================================
@@ -630,14 +723,36 @@ function SettingsWorkspace({
               type="button"
               className={section === item.id ? 'is-active' : ''}
               aria-current={section === item.id ? 'true' : undefined}
-              onClick={() => setSection(item.id)}
+              aria-controls="settings-panel"
+              onClick={() => selectSection(item.id)}
             >
               {item.label}
             </button>
           ))}
         </nav>
 
-        <div className="settings-content">{content}</div>
+        <div className="settings-content" ref={stageRef}>
+          <div className="settings-turn" ref={trackRef}>
+            <div
+              className="settings-side settings-side--previous"
+              ref={snapshotRef}
+              inert
+              aria-hidden="true"
+            />
+            <div className="settings-side settings-side--current" id="settings-panel">
+              <div
+                className="settings-scroll"
+                key={section}
+                ref={faceRef}
+                tabIndex={0}
+                role="region"
+                aria-labelledby="settings-section-heading"
+              >
+                {content}
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   );

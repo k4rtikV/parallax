@@ -34,6 +34,7 @@ function AuthPanel({ mode, active, onNavigate }) {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState('');
+  const [usernameUnavailable, setUsernameUnavailable] = useState(false);
 
   const schema = isLogin ? loginSchema : signupSchema;
 
@@ -48,13 +49,16 @@ function AuthPanel({ mode, active, onNavigate }) {
     password,
   });
 
-  const usernameError =
-    usernameTouched && !usernameResult.success ? usernameResult.error.issues[0].message : '';
+  const usernameError = usernameUnavailable
+    ? 'This username is unavailable.'
+    : usernameTouched && !usernameResult.success
+      ? usernameResult.error.issues[0].message
+      : '';
 
   const passwordError =
     passwordTouched && !passwordResult.success ? passwordResult.error.issues[0].message : '';
 
-  const usernameValid = usernameTouched && usernameResult.success;
+  const usernameValid = usernameTouched && usernameResult.success && !usernameUnavailable;
 
   const passwordValid = passwordTouched && passwordResult.success;
 
@@ -67,6 +71,7 @@ function AuthPanel({ mode, active, onNavigate }) {
     setPasswordTouched(false);
     setPasswordVisible(false);
     setStatus('');
+    setUsernameUnavailable(false);
   }
 
   function handleUsernameChange(event) {
@@ -75,6 +80,7 @@ function AuthPanel({ mode, active, onNavigate }) {
     setUsername(value.startsWith(PREFIX) ? value : `${PREFIX}${value}`);
 
     setUsernameTouched(true);
+    setUsernameUnavailable(false);
     setStatus('');
   }
 
@@ -113,7 +119,12 @@ function AuthPanel({ mode, active, onNavigate }) {
       setPasswordVisible(false);
       setPasswordTouched(false);
 
-      setStatus(error.message || 'Authentication could not be completed.');
+      if (!isLogin && error.code === 'USERNAME_UNAVAILABLE') {
+        setUsernameUnavailable(true);
+        setStatus('');
+      } else {
+        setStatus(error.message || 'Authentication could not be completed.');
+      }
     } finally {
       submissionLock.current = false;
       setPending(false);
@@ -130,6 +141,9 @@ function AuthPanel({ mode, active, onNavigate }) {
         <p className="auth-panel__subtitle">
           {isLogin ? 'Continue to Parallax.' : 'A private way to connect.'}
         </p>
+        <div className="auth-form__status auth-form__status--live" role="status" aria-live="polite">
+          {status}
+        </div>
       </header>
 
       <div className="auth-panel__body">
@@ -202,14 +216,6 @@ function AuthPanel({ mode, active, onNavigate }) {
                 ? 'Login'
                 : 'Sign up'}
           </button>
-
-          <div
-            className="auth-form__status auth-form__status--live"
-            role="status"
-            aria-live="polite"
-          >
-            {status}
-          </div>
         </form>
       </div>
 

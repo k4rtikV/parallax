@@ -1,3 +1,5 @@
+import { usernameSchema, normalizeUsername } from '@parallax/shared';
+
 const BASE_URL = '/api/auth';
 
 const REQUEST_TIMEOUT_MS = 15000;
@@ -22,6 +24,12 @@ const ERROR_MESSAGES = {
   USERNAME_UNAVAILABLE: 'This username is unavailable.',
 
   RATE_LIMITED: 'Too many requests. Please try again later.',
+
+  DISCOVERY_RATE_LIMITED: 'Lookup limit reached. Please try again later.',
+
+  INVALID_DISCOVERY_REQUEST: 'Enter a valid exact username.',
+
+  SESSION_CHANGED: 'Your authenticated session has changed. Please try again.',
 
   LOGIN_RATE_LIMITED: 'Too many login attempts. Please try again later.',
 
@@ -371,4 +379,43 @@ export async function logoutAllSessions() {
   return {
     revokedCount: data.revokedCount,
   };
+}
+
+/* ========================================
+   AUTHENTICATED USER DISCOVERY
+   ======================================== */
+
+export async function findUserByUsername(username, sessionId, signal) {
+  if (
+    !usernameSchema.safeParse(username).success ||
+    typeof sessionId !== 'string' ||
+    !SESSION_ID_PATTERN.test(sessionId)
+  ) {
+    throw new AuthApiError(400, 'INVALID_DISCOVERY_REQUEST', 'Enter a valid exact username.');
+  }
+
+  const canonical = normalizeUsername(username);
+  const data = await request('/discover', {
+    method: 'POST',
+    body: { username: canonical, sessionId },
+    signal,
+  });
+
+  if (data?.sessionId !== sessionId) throw sessionChanged();
+  if (data.user === null) return null;
+
+  const user = data.user;
+  if (
+    typeof user?.id !== 'string' ||
+    !/^[a-f0-9]{24}$/i.test(user.id) ||
+    user.username !== canonical
+  ) {
+    throw new AuthApiError(
+      502,
+      'INVALID_DISCOVERY_RESPONSE',
+      'The account service returned an invalid lookup result.',
+    );
+  }
+
+  return { id: user.id, username: user.username };
 }

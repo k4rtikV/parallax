@@ -230,7 +230,26 @@
    ======================================== */
 
 @media (max-width: 700px) {
-  .crypto-chat-workspace .conversation-pane {
+  .app-shell .crypto-chat-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .app-shell .crypto-chat-workspace .conversation-pane {
+    display: flex;
+    max-height: min(45dvh, 360px);
+    overflow-y: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--shell-border);
+  }
+
+  .app-shell .crypto-chat-workspace .conversation-pane__header,
+  .app-shell .crypto-chat-workspace .user-discovery {
+    flex-shrink: 0;
+    max-height: none;
+  }
+
+  .app-shell .crypto-chat-workspace .conversation-list {
     display: none;
   }
 

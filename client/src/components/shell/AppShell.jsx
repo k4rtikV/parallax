@@ -5,6 +5,7 @@ import FilesWorkspace from '../files/FilesWorkspace.jsx';
 import SettingsWorkspace from '../settings/SettingsWorkspace.jsx';
 import InlineNotice from '../feedback/InlineNotice.jsx';
 import CryptoStorePanel from '../crypto/CryptoStorePanel.jsx';
+import AuthenticatedDiscovery from '../chats/AuthenticatedDiscovery.jsx';
 
 import useShellViewport from '../../hooks/useShellViewport.js';
 
@@ -148,6 +149,7 @@ function AppTopbar({ activePage, account, onNavigate, onLogout, logoutPending })
    ======================================== */
 
 function EmptyChatWorkspace({
+  active,
   account,
   sessionId,
   sessionRevision,
@@ -157,35 +159,21 @@ function EmptyChatWorkspace({
   return (
     <div className="chat-workspace crypto-chat-workspace">
       <aside className="conversation-pane" aria-label="Conversations">
-        <div className="conversation-pane__header">
-          <h2 className="conversation-pane__title">Conversations</h2>
-
-          <button
-            type="button"
-            className="new-conversation-button"
-            disabled
-            aria-label="User discovery is not available yet"
-            title="User discovery is not available yet"
-          >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              aria-hidden="true"
-            >
-              <path d="M12 4v16M4 12h16" />
-            </svg>
-          </button>
-        </div>
+        {active && (
+          <AuthenticatedDiscovery
+            key={`${account.id}:${sessionId}:${sessionRevision}:${sessionBusy}`}
+            account={account}
+            sessionId={sessionId}
+            disabled={sessionBusy}
+            onSessionInvalidated={onSessionInvalidated}
+          />
+        )}
 
         <div className="conversation-list">
           <div className="conversation-list__empty">
             <strong>No conversations yet</strong>
 
-            <p>User discovery and encrypted messaging are not available yet.</p>
+            <p>Find a user by their exact username. Encrypted messaging is coming next.</p>
           </div>
         </div>
       </aside>
@@ -379,6 +367,7 @@ function AppShell({
             <PreviewChatWorkspace chatData={chatData} setChatData={setChatData} />
           ) : (
             <EmptyChatWorkspace
+              active={activePage === 'chats'}
               account={displayAccount}
               sessionId={sessionId}
               sessionRevision={sessionRevision}
