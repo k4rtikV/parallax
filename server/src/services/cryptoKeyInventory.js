@@ -288,6 +288,7 @@ async function readDevice({ userId, deviceId, model }) {
     .findOne({
       userId,
       deviceId,
+      status: 'pending',
     })
     .select('+deviceKeys +oneTimeKeys +fallbackKeys +bundleDigest +inventoryRevision +keyInventory')
     .lean();
@@ -331,6 +332,7 @@ async function loadInventory(options) {
     const result = await model.updateOne(
       {
         _id: device._id,
+        status: 'pending',
 
         inventoryRevision: {
           $exists: false,
@@ -375,6 +377,7 @@ async function commitInventory({ model, device, revision, entries }) {
       _id: device._id,
       userId: device.userId,
       deviceId: device.deviceId,
+      status: 'pending',
 
       inventoryRevision: revision,
     },
@@ -418,7 +421,7 @@ export async function getCryptoKeyInventory({ userId, deviceId, model = CryptoDe
 /* ========================================
    INTERNAL ATOMIC KEY CLAIM
 
-   NOT AN AUTHORIZED HTTP OPERATION.
+   Authorization and device possession are checked by the caller.
    ======================================== */
 
 export async function claimCryptoKey({
@@ -426,6 +429,7 @@ export async function claimCryptoKey({
   deviceId,
 
   allowFallback = false,
+  expectedKeys,
 
   model = CryptoDevice,
 }) {
@@ -436,6 +440,13 @@ export async function claimCryptoKey({
       model,
     });
 
+    if (
+      expectedKeys &&
+      (inventory.device.signingKey !== expectedKeys.signingKey ||
+        inventory.device.agreementKey !== expectedKeys.agreementKey)
+    ) {
+      throw new ApiError(409, 'CRYPTO_PEER_KEYS_CHANGED', 'The peer device keys have changed.');
+    }
     const entries = structuredClone(inventory.entries);
 
     let selected = entries.find(

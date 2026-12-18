@@ -41,6 +41,14 @@ function registrationResult(device, created) {
 }
 
 function confirmExistingBundle(device, bundle) {
+  if (device.status === 'retired') {
+    throw new ApiError(
+      409,
+      'CRYPTO_DEVICE_RETIRED',
+      'This cryptographic device was permanently retired.',
+    );
+  }
+
   if (device.bundleDigest !== bundle.bundleDigest) {
     throw deviceConflict();
   }
@@ -166,4 +174,19 @@ export async function listCryptoDevices(userId, model = CryptoDevice) {
     .limit(CRYPTO_DEVICE_LIMIT);
 
   return devices.map(toPublicCryptoDevice);
+}
+
+export async function retireCryptoDevice({ userId, deviceId, model = CryptoDevice }) {
+  const updated = await model.findOneAndUpdate(
+    { userId, deviceId, status: 'pending' },
+    { $set: { status: 'retired', retiredAt: new Date() } },
+    { returnDocument: 'after', runValidators: true },
+  );
+  if (updated?.status === 'retired') return updated.deviceId;
+
+  // Retry after a lost response is idempotent. The tombstone remains permanently.
+  const existing = await model.findOne({ userId, deviceId, status: 'retired' });
+  if (existing) return existing.deviceId;
+
+  throw new ApiError(404, 'CRYPTO_DEVICE_NOT_FOUND', 'The cryptographic device was not found.');
 }

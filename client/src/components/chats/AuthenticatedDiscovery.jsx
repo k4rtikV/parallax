@@ -9,7 +9,7 @@ import './ConversationMotion.css';
 
 const PREFIX = AUTH_LIMITS.USERNAME_PREFIX;
 
-function DiscoveryForm({ account, sessionId, onClose, onSessionInvalidated }) {
+function DiscoveryForm({ account, sessionId, onClose, onOpen, onSessionInvalidated }) {
   const [username, setUsername] = useState(PREFIX);
   const [status, setStatus] = useState('idle');
   const [result, setResult] = useState(null);
@@ -70,9 +70,30 @@ function DiscoveryForm({ account, sessionId, onClose, onSessionInvalidated }) {
     }
   }
 
+  async function handleOpen() {
+    if (!result || requestRef.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setStatus('opening');
+    setError('');
+    try {
+      await onOpen(result, controller.signal);
+      if (requestRef.current === controller && !controller.signal.aborted) onClose();
+    } catch (requestError) {
+      if (requestRef.current !== controller || controller.signal.aborted) return;
+      setError(requestError.message || 'Unable to open this conversation.');
+      setStatus('error');
+      if (['SESSION_CHANGED', 'AUTHENTICATION_REQUIRED'].includes(requestError.code))
+        onSessionInvalidated?.();
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null;
+    }
+  }
+
   let feedback = 'Search using an exact username.';
   if (username !== PREFIX && !validation.success) feedback = validation.error.issues[0].message;
   else if (status === 'loading') feedback = 'Searching…';
+  else if (status === 'opening') feedback = 'Opening conversation…';
   else if (status === 'self') feedback = 'You cannot start a conversation with yourself.';
   else if (status === 'missing') feedback = 'No matching user found.';
   else if (status === 'found') feedback = 'Matching user found.';
@@ -102,6 +123,7 @@ function DiscoveryForm({ account, sessionId, onClose, onSessionInvalidated }) {
           <input
             id="discovery-username"
             value={username}
+            disabled={status === 'opening'}
             onChange={handleChange}
             autoComplete="off"
             autoCapitalize="none"
@@ -114,7 +136,7 @@ function DiscoveryForm({ account, sessionId, onClose, onSessionInvalidated }) {
         <button
           type="submit"
           className="user-discovery__submit"
-          disabled={!validation.success || status === 'loading'}
+          disabled={!validation.success || status === 'loading' || status === 'opening'}
         >
           {status === 'loading' ? 'Searching…' : 'Find user'}
         </button>
@@ -125,21 +147,26 @@ function DiscoveryForm({ account, sessionId, onClose, onSessionInvalidated }) {
       </form>
 
       {result && (
-        <div className="user-discovery__result" style={{ cursor: 'default' }}>
+        <button
+          type="button"
+          className="user-discovery__result"
+          onClick={() => void handleOpen()}
+          disabled={status === 'opening'}
+        >
           <span className="conversation-avatar" aria-hidden="true">
             {result.username.slice(1, 2).toUpperCase()}
           </span>
           <span className="user-discovery__identity">
             <strong>{result.username}</strong>
-            <span>Encrypted messaging coming next</span>
+            <span>{status === 'opening' ? 'Opening…' : 'Open conversation'}</span>
           </span>
-        </div>
+        </button>
       )}
     </section>
   );
 }
 
-function AuthenticatedDiscovery({ account, sessionId, disabled, onSessionInvalidated }) {
+function AuthenticatedDiscovery({ account, sessionId, disabled, onOpen, onSessionInvalidated }) {
   const [open, setOpen] = useState(false);
   const headerRef = useRef(null);
   const motionRef = useRef(null);
@@ -216,6 +243,7 @@ function AuthenticatedDiscovery({ account, sessionId, disabled, onSessionInvalid
           account={account}
           sessionId={sessionId}
           onClose={() => void toggle(false)}
+          onOpen={onOpen}
           onSessionInvalidated={onSessionInvalidated}
         />
       )}

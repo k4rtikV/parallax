@@ -89,7 +89,11 @@ export function verifyMaintenanceSignature({ signingKey, signature, message }) {
    BOUNDED SINGLE-USE CHALLENGE STORE
    ======================================== */
 
-export function createDeviceProofStore({ now = Date.now, limit = MAX_CHALLENGES } = {}) {
+export function createDeviceProofStore({
+  now = Date.now,
+  limit = MAX_CHALLENGES,
+  buildMessage = buildMaintenanceMessage,
+} = {}) {
   const challenges = new Map();
 
   function pruneExpired() {
@@ -143,7 +147,7 @@ export function createDeviceProofStore({ now = Date.now, limit = MAX_CHALLENGES 
       throw invalidProof();
     }
 
-    const message = buildMaintenanceMessage({
+    const message = buildMessage({
       ...scope,
 
       nonce,

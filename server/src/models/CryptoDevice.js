@@ -115,9 +115,11 @@ const cryptoDeviceSchema = new mongoose.Schema(
       select: false,
     },
 
+    retiredAt: { type: Date },
+
     status: {
       type: String,
-      enum: ['pending'],
+      enum: ['pending', 'retired'],
       default: 'pending',
       required: true,
     },

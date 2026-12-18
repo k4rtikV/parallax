@@ -13,6 +13,11 @@ const ERROR_MESSAGES = {
 
   INVALID_CRYPTO_SIGNATURE: 'The server could not verify the device key signatures.',
 
+  CRYPTO_DEVICE_RETIRED: 'This cryptographic device has been permanently retired.',
+  CRYPTO_DEVICE_NOT_FOUND: 'The registered cryptographic device was not found.',
+  INVALID_CREDENTIALS: 'Incorrect account password.',
+  LOGIN_RATE_LIMITED: 'Too many password attempts. Please try again later.',
+
   CRYPTO_DEVICE_CONFLICT: 'The server already holds a different key bundle for this device.',
 
   CRYPTO_KEYS_ALREADY_REGISTERED:
@@ -116,7 +121,7 @@ export function validateRegisteredDevice(device) {
     !/^@[a-f0-9]{24}:parallax\.invalid$/.test(device.matrixUserId) ||
     !isPublicKey(device.keys?.ed25519) ||
     !isPublicKey(device.keys?.curve25519) ||
-    device.status !== 'pending' ||
+    !['pending', 'retired'].includes(device.status) ||
     !Number.isInteger(device.oneTimeKeyCount) ||
     device.oneTimeKeyCount < 1 ||
     device.oneTimeKeyCount > 200 ||
@@ -199,6 +204,7 @@ export async function publishCryptoDevice({ deviceId, sessionId, keyUpload, sign
 
   if (
     device.deviceId !== deviceId ||
+    device.status !== 'pending' ||
     !Number.isInteger(count) ||
     count !== device.oneTimeKeyCount
   ) {
@@ -212,4 +218,21 @@ export async function publishCryptoDevice({ deviceId, sessionId, keyUpload, sign
       signed_curve25519: count,
     },
   };
+}
+
+export async function retireRegisteredCryptoDevice({ deviceId, sessionId, password, signal }) {
+  if (!isDeviceId(deviceId))
+    throw new AuthApiError(
+      400,
+      'INVALID_CRYPTO_DEVICE_ID',
+      'The cryptographic device identifier is invalid.',
+    );
+  const data = await request(`/devices/${deviceId}/retire`, {
+    method: 'POST',
+    body: { sessionId, password, confirm: 'RETIRE' },
+    signal,
+  });
+  if (data?.deviceId !== deviceId || data.retired !== true || data.sessionId !== sessionId)
+    throw invalidResponse();
+  return true;
 }

@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openConversation, listConversations, getPeerDevices } from '../src/api/conversationApi.js';
+
+const accountId = '0123456789abcdef01234567';
+const peerId = '0123456789abcdef01234568';
+const sessionId = '01234567-1234-4123-8123-0123456789ab';
+const conversation = {
+  id: '1123456789abcdef01234567',
+  peer: { id: peerId, username: '_peer' },
+  createdAt: '2026-12-18T00:00:00.000Z',
+};
+const identity = { accountId, sessionId };
+
+test('client validates session, conversation ownership and peer binding', async (t) => {
+  let result = { sessionId, conversation };
+  const mocked = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(JSON.stringify(result)),
+  );
+  assert.deepEqual(await openConversation({ ...identity, peerId }), conversation);
+  assert.equal(mocked.mock.calls[0].arguments[0], '/api/conversations/open');
+  assert.deepEqual(JSON.parse(mocked.mock.calls[0].arguments[1].body), { sessionId, peerId });
+  result = { sessionId: 'wrong', conversation };
+  await assert.rejects(() => openConversation({ ...identity, peerId }), {
+    code: 'SESSION_CHANGED',
+  });
+  result = {
+    sessionId,
+    conversation: { ...conversation, peer: { id: accountId, username: '_self' } },
+  };
+  await assert.rejects(() => openConversation({ ...identity, peerId }), {
+    code: 'INVALID_CONVERSATION_RESPONSE',
+  });
+  result = { sessionId, conversations: [conversation], nextCursor: null };
+  assert.deepEqual(await listConversations(identity), {
+    conversations: [conversation],
+    nextCursor: null,
+  });
+  result = { sessionId, conversations: [conversation, conversation], nextCursor: null };
+  await assert.rejects(() => listConversations(identity), {
+    code: 'INVALID_CONVERSATION_RESPONSE',
+  });
+  result = { sessionId, conversation, devices: [] };
+  assert.deepEqual(
+    await getPeerDevices({ ...identity, conversationId: conversation.id, peerId }),
+    [],
+  );
+  result = {
+    sessionId,
+    conversation,
+    devices: [{ user_id: '@' + accountId + ':parallax.invalid', device_id: 'A'.repeat(32) }],
+  };
+  await assert.rejects(
+    () => getPeerDevices({ ...identity, conversationId: conversation.id, peerId }),
+    { code: 'INVALID_CONVERSATION_RESPONSE' },
+  );
+});

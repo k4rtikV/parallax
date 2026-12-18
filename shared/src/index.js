@@ -7,3 +7,5 @@ export {
   signupSchema,
   normalizeUsername,
 } from './validation/auth.js';
+
+export * from './messageProtocol.js';

@@ -4,8 +4,7 @@ import ParallaxWordmark from '../branding/ParallaxWordmark.jsx';
 import FilesWorkspace from '../files/FilesWorkspace.jsx';
 import SettingsWorkspace from '../settings/SettingsWorkspace.jsx';
 import InlineNotice from '../feedback/InlineNotice.jsx';
-import CryptoStorePanel from '../crypto/CryptoStorePanel.jsx';
-import AuthenticatedDiscovery from '../chats/AuthenticatedDiscovery.jsx';
+import AuthenticatedChatWorkspace from '../chats/AuthenticatedChatWorkspace.jsx';
 
 import useShellViewport from '../../hooks/useShellViewport.js';
 
@@ -141,53 +140,6 @@ function AppTopbar({ activePage, account, onNavigate, onLogout, logoutPending })
         )}
       </div>
     </header>
-  );
-}
-
-/* ========================================
-   AUTHENTICATED CHAT WORKSPACE
-   ======================================== */
-
-function EmptyChatWorkspace({
-  active,
-  account,
-  sessionId,
-  sessionRevision,
-  sessionBusy,
-  onSessionInvalidated,
-}) {
-  return (
-    <div className="chat-workspace crypto-chat-workspace">
-      <aside className="conversation-pane" aria-label="Conversations">
-        {active && (
-          <AuthenticatedDiscovery
-            key={`${account.id}:${sessionId}:${sessionRevision}:${sessionBusy}`}
-            account={account}
-            sessionId={sessionId}
-            disabled={sessionBusy}
-            onSessionInvalidated={onSessionInvalidated}
-          />
-        )}
-
-        <div className="conversation-list">
-          <div className="conversation-list__empty">
-            <strong>No conversations yet</strong>
-
-            <p>Find a user by their exact username. Encrypted messaging is coming next.</p>
-          </div>
-        </div>
-      </aside>
-
-      <section className="message-workspace" aria-label="Encryption workspace">
-        <CryptoStorePanel
-          account={account}
-          sessionId={sessionId}
-          sessionRevision={sessionRevision}
-          disabled={sessionBusy}
-          onSessionInvalidated={onSessionInvalidated}
-        />
-      </section>
-    </div>
   );
 }
 
@@ -366,7 +318,7 @@ function AppShell({
           {PreviewChatWorkspace ? (
             <PreviewChatWorkspace chatData={chatData} setChatData={setChatData} />
           ) : (
-            <EmptyChatWorkspace
+            <AuthenticatedChatWorkspace
               active={activePage === 'chats'}
               account={displayAccount}
               sessionId={sessionId}

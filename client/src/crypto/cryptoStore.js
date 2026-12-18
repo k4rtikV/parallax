@@ -12,6 +12,8 @@ import { registerLocalCryptoDevice } from './cryptoRegistration.js';
 import { maintainCryptoKeys } from './cryptoMaintenance.js';
 
 import { ensureCurrentIdentity } from '../api/authApi.js';
+import { createPeerVerification } from './peerVerification.js';
+import { openEncryptedHistory } from './encryptedHistory.js';
 
 let sdkPromise;
 
@@ -85,6 +87,7 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
   const releaseOwnership = await acquireCryptoOwnership(accountId);
 
   let machine = null;
+  let history = null;
 
   try {
     signal?.throwIfAborted();
@@ -131,8 +134,6 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
           ? 'Unable to unlock encryption. Check your passphrase or local browser storage.'
           : 'Unable to initialize protected encryption storage.',
       );
-    } finally {
-      passphrase = '';
     }
 
     signal?.throwIfAborted();
@@ -142,6 +143,9 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
     if (existing) {
       assertMatchingKeys(existing.keys, keys);
     }
+
+    history = await openEncryptedHistory({ identity, passphrase });
+    passphrase = '';
 
     await ensureCurrentIdentity(expectedIdentity);
 
@@ -202,8 +206,12 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
        ==================================== */
 
     let closed = false;
+    const peers = createPeerVerification({ machine, sdk, identity: metadata, sessionId, history });
 
     return {
+      peers,
+      messages: peers.messages,
+      sessionId,
       identity: metadata,
 
       registration,
@@ -215,6 +223,8 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
 
         closed = true;
 
+        await peers.close();
+        history.close();
         machine.close();
 
         machine = null;
@@ -223,6 +233,7 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
       },
     };
   } catch (error) {
+    history?.close();
     if (machine) {
       try {
         machine.close();

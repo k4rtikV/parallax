@@ -7,6 +7,8 @@ import {
 } from '../../crypto/cryptoIdentity.js';
 
 import { openCryptoStore } from '../../crypto/cryptoStore.js';
+import { retireLocalCryptoIdentity } from '../../crypto/cryptoReplacement.js';
+import { deviceFingerprint, formatFingerprint } from '../../crypto/peerVerification.js';
 
 import './CryptoStorePanel.css';
 
@@ -67,12 +69,131 @@ function getFallbackLabel(inventory) {
   return inventory.fallbackUsed ? 'Used — rotation pending' : 'Available';
 }
 
+function OwnFingerprint({ identity }) {
+  const [fingerprint, setFingerprint] = useState('');
+  const [feedback, setFeedback] = useState('');
+  useEffect(() => {
+    let active = true;
+    deviceFingerprint({
+      accountId: identity.accountId,
+      deviceId: identity.deviceId,
+      signingKey: identity.keys.ed25519,
+      agreementKey: identity.keys.curve25519,
+    })
+      .then((value) => {
+        if (active) setFingerprint(formatFingerprint(value));
+      })
+      .catch(() => {
+        if (active) setFeedback('Fingerprint unavailable.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [identity]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(fingerprint);
+      setFeedback('Copied');
+    } catch {
+      setFeedback('Select and copy the fingerprint manually.');
+    }
+  }
+  return (
+    <details className="crypto-store-panel__diagnostics">
+      <summary>My device fingerprint</summary>
+      <div className="crypto-store-panel__diagnostic-body">
+        <p className="crypto-store-panel__note">
+          Share this fingerprint directly with your contact through a trusted channel.
+        </p>
+        <span>Device ID</span>
+        <code>{identity.deviceId}</code>
+        <span>Fingerprint</span>
+        <code className="crypto-store-panel__fingerprint">{fingerprint || 'Calculating…'}</code>
+        <button
+          type="button"
+          className="crypto-store-panel__button"
+          onClick={copy}
+          disabled={!fingerprint}
+        >
+          Copy fingerprint
+        </button>
+        {feedback && <span role="status">{feedback}</span>}
+      </div>
+    </details>
+  );
+}
+
+function LostDeviceForm({ account, pending, onRetire }) {
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+
+  function submit(event) {
+    event.preventDefault();
+    if (pending || !password || confirmation !== 'RETIRE') return;
+    const submittedPassword = password;
+    setPassword('');
+    setConfirmation('');
+    void onRetire(submittedPassword);
+  }
+
+  return (
+    <details className="crypto-store-panel__recovery">
+      <summary>Forgot encryption passphrase?</summary>
+      <p>
+        Recovery is unavailable. A replacement device uses new keys. Retiring this device is
+        permanent; the old encrypted browser store will be preserved, but its contents cannot be
+        unlocked without the old passphrase.
+      </p>
+      <p>
+        Use this action only for the inaccessible device. During development, retired devices still
+        occupy one of the five device slots. Your account and conversations are retained.
+      </p>
+      <form className="crypto-store-panel__form" onSubmit={submit} autoComplete="off" noValidate>
+        <label htmlFor="crypto-retire-username">Account</label>
+        <input
+          id="crypto-retire-username"
+          name="username"
+          autoComplete="username"
+          value={account.username}
+          readOnly
+        />
+        <label htmlFor="crypto-retire-password">Account password (not encryption passphrase)</label>
+        <input
+          id="crypto-retire-password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          disabled={pending}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <label htmlFor="crypto-retire-confirmation">Type RETIRE to confirm</label>
+        <input
+          id="crypto-retire-confirmation"
+          autoComplete="off"
+          value={confirmation}
+          disabled={pending}
+          onChange={(event) => setConfirmation(event.target.value)}
+        />
+        <button
+          type="submit"
+          className="crypto-store-panel__button crypto-store-panel__retire"
+          disabled={pending || !password || confirmation !== 'RETIRE'}
+        >
+          {pending ? 'Retiring device…' : 'Retire this encryption device'}
+        </button>
+      </form>
+    </details>
+  );
+}
+
 function CryptoStorePanel({
   account,
   sessionId,
   sessionRevision = 0,
   disabled = false,
   onSessionInvalidated,
+  onLeaseChange,
 }) {
   const accountId = account.id;
 
@@ -89,6 +210,7 @@ function CryptoStorePanel({
   const [visible, setVisible] = useState(false);
 
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const leaseRef = useRef(null);
 
@@ -102,53 +224,58 @@ function CryptoStorePanel({
 
   const unlocked = phase === 'unlocked' && Boolean(maintenance?.proofVerified);
 
-  const pending = phase === 'opening';
+  const pending = phase === 'opening' || phase === 'retiring';
 
   /* ========================================
      CRYPTO ENGINE CLEANUP
      ======================================== */
 
-  const stopCrypto = useCallback((updateInterface = true) => {
-    const attempt = attemptRef.current;
+  const stopCrypto = useCallback(
+    (updateInterface = true) => {
+      const attempt = attemptRef.current;
 
-    attemptRef.current = null;
+      attemptRef.current = null;
 
-    attempt?.abort();
+      attempt?.abort();
 
-    const lease = leaseRef.current;
+      const lease = leaseRef.current;
 
-    leaseRef.current = null;
+      leaseRef.current = null;
+      onLeaseChange?.(null);
 
-    if (lease) {
-      const closing = lease.close();
+      if (lease) {
+        const closing = lease.close();
 
-      closingRef.current = closing;
+        closingRef.current = closing;
 
-      void closing
-        .catch(() => {
-          if (updateInterface) {
-            setError('Encryption cleanup failed. Reload this tab before unlocking again.');
-          }
-        })
-        .finally(() => {
-          if (closingRef.current === closing) {
-            closingRef.current = null;
-          }
-        });
-    }
+        void closing
+          .catch(() => {
+            if (updateInterface) {
+              setError('Encryption cleanup failed. Reload this tab before unlocking again.');
+            }
+          })
+          .finally(() => {
+            if (closingRef.current === closing) {
+              closingRef.current = null;
+            }
+          });
+      }
 
-    if (updateInterface) {
-      setPhase('locked');
+      if (updateInterface) {
+        setNotice('');
+        setPhase('locked');
 
-      setMaintenance(null);
+        setMaintenance(null);
 
-      setPassphrase('');
+        setPassphrase('');
 
-      setConfirmation('');
+        setConfirmation('');
 
-      setVisible(false);
-    }
-  }, []);
+        setVisible(false);
+      }
+    },
+    [onLeaseChange],
+  );
 
   /* ========================================
      PAGE AND SESSION LIFECYCLE
@@ -205,6 +332,7 @@ function CryptoStorePanel({
     }
 
     setError('');
+    setNotice('');
 
     try {
       validateCryptoPassphrase(passphrase);
@@ -254,6 +382,7 @@ function CryptoStorePanel({
       }
 
       leaseRef.current = lease;
+      onLeaseChange?.(lease);
 
       setLocalState({
         identity: lease.identity,
@@ -294,6 +423,59 @@ function CryptoStorePanel({
         setConfirmation('');
 
         setVisible(false);
+      }
+    }
+  }
+
+  async function handleRetire(password) {
+    if (
+      disabled ||
+      pending ||
+      unlocked ||
+      !identity ||
+      localState.error ||
+      attemptRef.current ||
+      closingRef.current
+    )
+      return;
+
+    const controller = new AbortController();
+    attemptRef.current = controller;
+    setError('');
+    setNotice('');
+    setPhase('retiring');
+    setPassphrase('');
+    setConfirmation('');
+    setVisible(false);
+
+    try {
+      const retirement = retireLocalCryptoIdentity({
+        accountId,
+        sessionId,
+        deviceId: identity.deviceId,
+        password,
+        signal: controller.signal,
+      });
+      password = '';
+      await retirement;
+      if (controller.signal.aborted || attemptRef.current !== controller) return;
+      setLocalState(readIdentityState(accountId));
+      setNotice(
+        'The inaccessible device was retired. Set up encryption here using the passphrase you use on your other device, or continue using that device.',
+      );
+    } catch (requestError) {
+      if (controller.signal.aborted || attemptRef.current !== controller) return;
+      setError(
+        requestError.message ||
+          'Device retirement failed. Your original storage has been preserved.',
+      );
+      if (['SESSION_CHANGED', 'AUTHENTICATION_REQUIRED'].includes(requestError.code))
+        onSessionInvalidated?.();
+    } finally {
+      password = '';
+      if (attemptRef.current === controller) {
+        attemptRef.current = null;
+        setPhase('locked');
       }
     }
   }
@@ -341,8 +523,8 @@ function CryptoStorePanel({
           {unlocked
             ? 'Your local cryptographic identity is registered and its key inventory is synchronized.'
             : isSetup
-              ? 'Create a protected cryptographic identity for this browser.'
-              : 'Unlock your existing cryptographic identity using your encryption passphrase.'}
+              ? 'Set up encryption for this browser. You can use the same encryption passphrase on all your devices.'
+              : 'Enter the encryption passphrase you previously set up in this browser.'}
         </p>
       </header>
 
@@ -362,50 +544,67 @@ function CryptoStorePanel({
             <strong>{account.username}</strong>
           </Detail>
 
-          <Detail label="Cryptographic device">
-            <code>{identity.deviceId}</code>
-          </Detail>
-
           <Detail label="Local key storage">
             <strong>Unlocked</strong>
           </Detail>
 
-          <Detail label="Server device registration">
-            <strong>Registered — unverified</strong>
-          </Detail>
-
-          <Detail label="Device signing-key possession">
-            <strong>Confirmed</strong>
-          </Detail>
-
-          <Detail label="Available signed one-time keys">
-            <strong>{maintenance.inventory.availableOneTimeKeys}</strong>
-          </Detail>
-
-          <Detail label="Fallback key">
-            <strong>{getFallbackLabel(maintenance.inventory)}</strong>
-          </Detail>
-
-          <Detail label="Key inventory">
-            <strong>Synchronized on unlock</strong>
-          </Detail>
-
           <Detail label="Device trust">
-            <strong>Pending authorization</strong>
+            <strong>Pending account-device authorization</strong>
           </Detail>
+
+          <OwnFingerprint key={identity.deviceId} identity={identity} />
+          <details className="crypto-store-panel__diagnostics">
+            <summary>View local device details</summary>
+
+            <div className="crypto-store-panel__diagnostic-body">
+              <Detail label="Cryptographic device">
+                <code>{identity.deviceId}</code>
+              </Detail>
+
+              <Detail label="Public signing key">
+                <code>{identity.keys.ed25519}</code>
+              </Detail>
+
+              <Detail label="Server device registration">
+                <strong>Registered — unverified</strong>
+              </Detail>
+
+              <Detail label="Device signing-key possession">
+                <strong>Confirmed</strong>
+              </Detail>
+
+              <Detail label="Available signed one-time keys">
+                <strong>{maintenance.inventory.availableOneTimeKeys}</strong>
+              </Detail>
+
+              <Detail label="Fallback key">
+                <strong>{getFallbackLabel(maintenance.inventory)}</strong>
+              </Detail>
+
+              <Detail label="Key inventory">
+                <strong>Synchronized on unlock</strong>
+              </Detail>
+            </div>
+          </details>
 
           <button type="button" className="crypto-store-panel__button" onClick={lockEncryption}>
             Lock encryption
           </button>
         </div>
       ) : (
-        <form className="crypto-store-panel__form" onSubmit={handleSubmit} noValidate>
+        <form
+          className="crypto-store-panel__form"
+          onSubmit={handleSubmit}
+          autoComplete="off"
+          noValidate
+        >
           <label htmlFor="crypto-passphrase">Encryption passphrase</label>
 
           <input
             id="crypto-passphrase"
             type={visible ? 'text' : 'password'}
-            autoComplete={isSetup ? 'new-password' : 'current-password'}
+            name="parallax-encryption-passphrase"
+            autoComplete="off"
             value={passphrase}
             placeholder="Minimum 15 characters"
             disabled={disabled || pending}
@@ -423,7 +622,8 @@ function CryptoStorePanel({
               <input
                 id="crypto-confirmation"
                 type={visible ? 'text' : 'password'}
-                autoComplete="new-password"
+                name="parallax-encryption-confirmation"
+                autoComplete="off"
                 value={confirmation}
                 disabled={disabled || pending}
                 onChange={(event) => {
@@ -447,24 +647,46 @@ function CryptoStorePanel({
 
           {isSetup && (
             <p className="crypto-store-panel__warning">
-              Use a separate passphrase from your account password. Recovery is not implemented yet.
-              Losing this passphrase or browser storage may permanently prevent access to this
-              identity.
+              Use one strong encryption passphrase per account across your devices, separate from
+              your account password. Each browser keeps its own protected keys. Recovery is not
+              implemented yet.
             </p>
           )}
+
+          <p className="crypto-store-panel__note">
+            If your browser offers to update a saved account password, decline that prompt. The
+            encryption passphrase is separate.
+          </p>
 
           <button
             type="submit"
             className="crypto-store-panel__button crypto-store-panel__button--primary"
             disabled={disabled || pending || !passphrase}
           >
-            {pending
-              ? 'Unlocking and synchronizing keys…'
-              : isSetup
-                ? 'Initialize encryption'
-                : 'Unlock encryption'}
+            {phase === 'retiring'
+              ? 'Retiring device…'
+              : pending
+                ? 'Unlocking and synchronizing keys…'
+                : isSetup
+                  ? 'Initialize encryption'
+                  : 'Unlock encryption'}
           </button>
         </form>
+      )}
+
+      {!isSetup && !unlocked && !localState.error && (
+        <LostDeviceForm
+          key={`${accountId}:${sessionId}:${sessionRevision}`}
+          account={account}
+          pending={disabled || pending}
+          onRetire={handleRetire}
+        />
+      )}
+
+      {notice && (
+        <p className="crypto-store-panel__notice" role="status">
+          {notice}
+        </p>
       )}
 
       {error && (
@@ -474,8 +696,8 @@ function CryptoStorePanel({
       )}
 
       <p className="crypto-store-panel__note">
-        Device signing-key possession does not establish cryptographic trust. Encrypted messaging
-        and device authorization are not available yet.
+        Verify each contact device independently. Message delivery is restricted to verified
+        devices. Account-device authorization is pending.
       </p>
     </section>
   );

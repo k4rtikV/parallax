@@ -173,6 +173,32 @@
   overflow-wrap: anywhere;
 }
 
+/* Optional cryptographic diagnostics */
+.crypto-store-panel__diagnostics summary,
+.crypto-store-panel__recovery summary {
+  color: var(--color-primary);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.crypto-store-panel__diagnostic-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.crypto-store-panel__diagnostic-body > div {
+  display: grid;
+  gap: 6px;
+}
+
+.crypto-store-panel__recovery p {
+  margin: 8px 0;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
 /* ========================================
    FEEDBACK
    ======================================== */
@@ -260,4 +286,29 @@
   .crypto-store-panel {
     padding: 16px;
   }
+}
+
+.crypto-store-panel__recovery {
+  width: 100%;
+}
+
+.crypto-store-panel__recovery .crypto-store-panel__form {
+  margin-top: 12px;
+}
+
+.crypto-store-panel__retire {
+  color: var(--color-error);
+  border-color: var(--color-error);
+}
+
+.crypto-store-panel__notice {
+  color: var(--color-success);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.crypto-store-panel__fingerprint {
+  user-select: all;
+  line-height: 1.8;
+  letter-spacing: 0.04em;
 }

@@ -5,12 +5,21 @@ import { rateLimit } from 'express-rate-limit';
 import { getCryptoDeviceModel } from '../models/CryptoDevice.js';
 
 import { getSessionModel } from '../models/Session.js';
+import { getAuthThrottleModel } from '../models/AuthThrottle.js';
+import { authenticateAccount } from '../services/authService.js';
+import { consumeNetworkLoginAttempt } from '../services/throttleService.js';
+import { findActiveSession } from '../services/sessionService.js';
+import { readSessionToken } from '../security/sessionToken.js';
 
 import { createRequireAuth, requireDevelopmentRead } from '../middleware/requireAuth.js';
 
 import { requireDevelopmentOrigin, requireJson } from '../middleware/authSecurity.js';
 
-import { registerCryptoDevice, listCryptoDevices } from '../services/cryptoDeviceService.js';
+import {
+  registerCryptoDevice,
+  listCryptoDevices,
+  retireCryptoDevice,
+} from '../services/cryptoDeviceService.js';
 
 import { createCryptoMaintenanceRouter } from './cryptoMaintenanceRoutes.js';
 
@@ -26,6 +35,7 @@ export function createCryptoRouter({
   sessionModel = getSessionModel(userModel.db),
 
   deviceModel = getCryptoDeviceModel(userModel.db),
+  throttleModel = getAuthThrottleModel(userModel.db),
 }) {
   const router = express.Router();
 
@@ -154,6 +164,69 @@ export function createCryptoRouter({
 
         one_time_key_counts: result.one_time_key_counts,
       });
+    },
+  );
+
+  /*
+   * Retiring a lost device requires fresh account-password verification.
+   * The server keeps its record so its device ID and signing keys cannot be reused.
+   */
+  router.post(
+    '/devices/:deviceId/retire',
+    requireDevelopmentOrigin,
+    requireAuth,
+    registrationLimiter,
+    requireJson,
+    express.json({ limit: '4kb', strict: true, inflate: false }),
+    async (req, res) => {
+      const { deviceId } = req.params;
+      const body = req.body;
+      if (
+        !DEVICE_PATTERN.test(deviceId) ||
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).length !== 3 ||
+        !Object.hasOwn(body, 'sessionId') ||
+        !Object.hasOwn(body, 'password') ||
+        body.confirm !== 'RETIRE'
+      ) {
+        throw new ApiError(
+          400,
+          'INVALID_CRYPTO_RETIREMENT',
+          'The device retirement request is invalid.',
+        );
+      }
+
+      if (body.sessionId !== req.auth.sessionId) {
+        throw new ApiError(409, 'SESSION_CHANGED', 'Your authenticated session has changed.');
+      }
+
+      await consumeNetworkLoginAttempt(throttleModel);
+      const user = await authenticateAccount(
+        { username: req.auth.user.username, password: body.password },
+        userModel,
+        throttleModel,
+      );
+      if (user.id !== req.auth.userId) {
+        throw new ApiError(409, 'SESSION_CHANGED', 'Your authenticated account has changed.');
+      }
+
+      const current = await findActiveSession(readSessionToken(req), sessionModel);
+      if (
+        !current ||
+        current.sessionId !== req.auth.sessionId ||
+        String(current.userId) !== req.auth.userId
+      ) {
+        throw new ApiError(409, 'SESSION_CHANGED', 'Your authenticated session has changed.');
+      }
+
+      const retiredId = await retireCryptoDevice({
+        userId: req.auth.userId,
+        deviceId,
+        model: deviceModel,
+      });
+      return res.json({ deviceId: retiredId, retired: true, sessionId: req.auth.sessionId });
     },
   );
 

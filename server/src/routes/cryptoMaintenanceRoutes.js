@@ -164,6 +164,7 @@ export function createCryptoMaintenanceRouter({ requireAuth, deviceModel }) {
           userId: scope.accountId,
 
           deviceId: scope.deviceId,
+          status: 'pending',
         })
         .select('signingKey')
         .lean();

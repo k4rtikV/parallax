@@ -7,6 +7,8 @@ import Session from '../models/Session.js';
 import AuthThrottle from '../models/AuthThrottle.js';
 
 import CryptoDevice from '../models/CryptoDevice.js';
+import Conversation from '../models/Conversation.js';
+import EncryptedMessage from '../models/EncryptedMessage.js';
 
 mongoose.set('bufferCommands', false);
 
@@ -22,6 +24,9 @@ async function initializeDatabaseIndexes() {
   await AuthThrottle.createIndexes();
 
   await CryptoDevice.createIndexes();
+
+  await Conversation.createIndexes();
+  await EncryptedMessage.createIndexes();
 
   console.log('Database indexes initialized successfully.');
 }

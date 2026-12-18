@@ -126,7 +126,7 @@ function verifySignedObject(object, userId, deviceId, publicKey) {
    DEVICE IDENTITY VALIDATION
    ======================================== */
 
-function validateDeviceIdentity({ accountId, deviceId, deviceKeys }) {
+export function validateDeviceIdentity({ accountId, deviceId, deviceKeys }) {
   assert(typeof accountId === 'string' && ACCOUNT_PATTERN.test(accountId));
 
   assert(typeof deviceId === 'string' && DEVICE_PATTERN.test(deviceId));

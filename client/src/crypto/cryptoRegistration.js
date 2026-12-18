@@ -82,6 +82,13 @@ export async function registerLocalCryptoDevice({
   const existing = devices.find((device) => device.deviceId === identity.deviceId);
 
   if (existing) {
+    if (existing.status === 'retired') {
+      throw new AuthApiError(
+        409,
+        'CRYPTO_DEVICE_RETIRED',
+        'This cryptographic device has been permanently retired.',
+      );
+    }
     assertMatchingDevice(existing, identity);
   }
 

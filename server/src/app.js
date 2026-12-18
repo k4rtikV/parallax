@@ -9,6 +9,7 @@ import User from './models/User.js';
 import { createAuthRouter } from './routes/authRoutes.js';
 
 import { createCryptoRouter } from './routes/cryptoRoutes.js';
+import { createConversationRouter } from './routes/conversationRoutes.js';
 
 import { apiErrorHandler, sendApiError } from './errors/ApiError.js';
 
@@ -113,6 +114,8 @@ export function createApp({
         databaseConnected,
       }),
     );
+
+    app.use('/api/conversations', createConversationRouter({ userModel, databaseConnected }));
   }
 
   /* ======================================
