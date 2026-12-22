@@ -2,6 +2,7 @@ import {
   ACCOUNT_ID,
   DEVICE_ID,
   MESSAGE_ID,
+  PUBLIC_KEY,
   SIGNATURE,
   MESSAGE_TYPE,
   MESSAGE_MAX_TARGETS,
@@ -114,14 +115,125 @@ export function createEncryptedMessaging({
     }
     return actual;
   }
-  async function postPending(conversation, rows, row, signal) {
+  function deviceSnapshot(device) {
+    return {
+      deviceId: device.deviceId,
+      signingKey: device.signingKey,
+      agreementKey: device.agreementKey,
+    };
+  }
+  const deviceFields = ['deviceId', 'signingKey', 'agreementKey'];
+  const targetFields = [...deviceFields, 'ciphertext', 'signature'];
+  function validDevice(device) {
+    return (
+      matches(DEVICE_ID, device?.deviceId) &&
+      matches(PUBLIC_KEY, device.signingKey) &&
+      matches(PUBLIC_KEY, device.agreementKey)
+    );
+  }
+  function validPlan(plan) {
+    return (
+      Array.isArray(plan) &&
+      plan.length > 0 &&
+      plan.length <= MESSAGE_MAX_TARGETS &&
+      plan.every((device) => exactFields(device, deviceFields) && validDevice(device)) &&
+      new Set(plan.map((device) => device.deviceId)).size === plan.length
+    );
+  }
+  function pendingPlan(row) {
+    const invalid = () => new Error('The saved pending message is invalid. Delivery was blocked.');
+    if (
+      row.direction !== 'out' ||
+      row.status !== 'pending' ||
+      !matches(MESSAGE_ID, row.messageId) ||
+      row.id !== identity.deviceId + ':' + row.messageId ||
+      !validText(row.text) ||
+      !Array.isArray(row.targets) ||
+      row.targets.length > MESSAGE_MAX_TARGETS ||
+      !row.targets.every(
+        (target) =>
+          exactFields(target, targetFields) &&
+          validDevice(target) &&
+          matches(SIGNATURE, target.signature),
+      ) ||
+      new Set(row.targets.map((target) => target.deviceId)).size !== row.targets.length
+    )
+      throw invalid();
+    // Older outbox records already contain the entire signed fan-out.
+    const plan = Object.hasOwn(row, 'plannedTargets')
+      ? row.plannedTargets
+      : row.targets.map(deviceSnapshot);
+    if (
+      !validPlan(plan) ||
+      row.targets.some((target) => !plan.some((device) => sameDevice(device, target)))
+    )
+      throw invalid();
+    for (const target of row.targets)
+      parseCiphertext(target.ciphertext, identity.keys.curve25519, target.agreementKey);
+    return plan;
+  }
+  async function assertTrustedTargets(conversation, plan, signal) {
     const current = await verifiedDirectory(conversation, signal);
-    if (row.targets.some((target) => !current.some((device) => sameDevice(device, target))))
+    if (plan.some((target) => !current.some((device) => sameDevice(device, target))))
       throw new Error('A device in this pending message is no longer verified. Retry is blocked.');
-    for (const target of row.targets) {
+    for (const target of plan) {
       const actual = await actualDevice(conversation.peer.id, target);
       actual.free?.();
     }
+    signal.throwIfAborted();
+  }
+  async function preparePending(conversation, rows, row, plan, signal) {
+    for (const device of plan) {
+      if (row.targets.some((target) => sameDevice(target, device))) continue;
+      signal.throwIfAborted();
+      await prepareDevice({ conversation, device, signal });
+      signal.throwIfAborted();
+      const actual = await actualDevice(conversation.peer.id, device);
+      let target;
+      try {
+        signal.throwIfAborted();
+        const ciphertext = await actual.encryptToDeviceEvent(MESSAGE_TYPE, {
+          conversationId: conversation.id,
+          messageId: row.messageId,
+          senderAccountId: identity.accountId,
+          senderDeviceId: identity.deviceId,
+          recipientAccountId: conversation.peer.id,
+          recipientDeviceId: device.deviceId,
+          text: row.text,
+        });
+        parseCiphertext(ciphertext, identity.keys.curve25519, device.agreementKey);
+        target = { ...deviceSnapshot(device), ciphertext };
+        target.signature = await sign(
+          envelopeSignatureMessage({
+            conversationId: conversation.id,
+            senderAccountId: identity.accountId,
+            senderDeviceId: identity.deviceId,
+            recipientAccountId: conversation.peer.id,
+            messageId: row.messageId,
+            target,
+          }),
+        );
+        if (!matches(SIGNATURE, target.signature)) throw new Error('Invalid device signature.');
+      } finally {
+        actual.free?.();
+      }
+      row.targets.push(target);
+      // Complete this write even if lock/cancellation was requested during encryption.
+      // Never expose a partially prepared fan-out to the network.
+      await history.write(conversation.id, rows);
+      signal.throwIfAborted();
+    }
+  }
+  async function postPending(conversation, rows, row, signal) {
+    const plan = pendingPlan(row);
+    await assertTrustedTargets(conversation, plan, signal);
+    if (row.targets.length !== plan.length) {
+      await preparePending(conversation, rows, row, plan, signal);
+      pendingPlan(row);
+      await assertTrustedTargets(conversation, plan, signal);
+    }
+    if (row.targets.length !== plan.length)
+      throw new Error('The pending message is not fully prepared.');
     await checkIdentity(auth);
     signal.throwIfAborted();
     const createdAt = await transport.send({
@@ -131,9 +243,11 @@ export function createEncryptedMessaging({
       targets: row.targets,
     });
     // Persist even during lock: the server may have accepted the message.
+    // Until this write succeeds, storage keeps the exact signed pending envelopes.
     row.createdAt = createdAt;
     row.status = 'sent';
     delete row.targets;
+    delete row.plannedTargets;
     await history.write(conversation.id, rows);
   }
   async function signInbox(conversation, action, values) {
@@ -279,45 +393,10 @@ export function createEncryptedMessaging({
         const devices = await verifiedDirectory(conversation, signal);
         if (!devices.length || devices.length > MESSAGE_MAX_TARGETS)
           throw new Error('Verify at least one recipient device before sending.');
+        const plannedTargets = devices.map(deviceSnapshot);
+        if (!validPlan(plannedTargets))
+          throw new Error('The verified recipient device list is invalid.');
         const messageId = crypto.randomUUID();
-        const targets = [];
-        for (const device of devices) {
-          await prepareDevice({ conversation, device, signal });
-          signal.throwIfAborted();
-          const actual = await actualDevice(conversation.peer.id, device);
-          try {
-            const content = {
-              conversationId: conversation.id,
-              messageId,
-              senderAccountId: identity.accountId,
-              senderDeviceId: identity.deviceId,
-              recipientAccountId: conversation.peer.id,
-              recipientDeviceId: device.deviceId,
-              text,
-            };
-            const ciphertext = await actual.encryptToDeviceEvent(MESSAGE_TYPE, content);
-            parseCiphertext(ciphertext, identity.keys.curve25519, device.agreementKey);
-            const target = {
-              deviceId: device.deviceId,
-              signingKey: device.signingKey,
-              agreementKey: device.agreementKey,
-              ciphertext,
-            };
-            target.signature = await sign(
-              envelopeSignatureMessage({
-                conversationId: conversation.id,
-                senderAccountId: identity.accountId,
-                senderDeviceId: identity.deviceId,
-                recipientAccountId: conversation.peer.id,
-                messageId,
-                target,
-              }),
-            );
-            targets.push(target);
-          } finally {
-            actual.free?.();
-          }
-        }
         const row = {
           id: identity.deviceId + ':' + messageId,
           messageId,
@@ -325,10 +404,13 @@ export function createEncryptedMessaging({
           text,
           createdAt: new Date().toISOString(),
           status: 'pending',
-          targets,
+          plannedTargets,
+          targets: [],
         };
+        signal.throwIfAborted();
         rows.push(row);
-        // Durable encrypted outbox before any network write; retries reuse exact signed ciphertext.
+        // Save the message and original recipient identities before any session preparation.
+        // Retry reuses committed envelopes and encrypts only those still missing.
         await history.write(conversation.id, rows);
         await postPending(conversation, rows, row, signal);
         return visibleRows(rows);
