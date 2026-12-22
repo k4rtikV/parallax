@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { MESSAGE_MAX_CHARS, validText } from '@parallax/shared';
+import {
+  deliveryDelay,
+  MAX_AUTO_RETRIES,
+  transientDeliveryError,
+} from '../../crypto/deliveryRetry.js';
 
 export default function EncryptedConversation({
   conversation,
@@ -12,6 +17,7 @@ export default function EncryptedConversation({
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(true);
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
   const [error, setError] = useState('');
   const [syncError, setSyncError] = useState('');
   const [warning, setWarning] = useState('');
@@ -31,46 +37,104 @@ export default function EncryptedConversation({
     const controller = new AbortController();
     lifecycle.current = controller;
     let timer;
+    let syncFailures = 0;
+
+    function schedule(delay) {
+      clearTimeout(timer);
+      if (!controller.signal.aborted && navigator.onLine !== false)
+        timer = setTimeout(poll, delay);
+    }
+    function connectionChanged() {
+      const connected = navigator.onLine !== false;
+      setOnline(connected);
+      clearTimeout(timer);
+      if (connected) schedule(0);
+    }
     async function poll() {
       if (controller.signal.aborted) return;
-      if (!inFlight.current && !lease.messages.busy()) {
-        inFlight.current = true;
-        setSyncing(true);
-        try {
-          const cached = await lease.messages.cached(conversation);
-          if (controller.signal.aborted) return;
-          setRows(cached);
-          const result = await lease.messages.sync({ conversation, signal: controller.signal });
-          if (controller.signal.aborted) return;
-          setRows(result.rows);
-          setVerified(result.verified);
-          setWarning(result.warning);
-          setSyncError('');
-        } catch (error) {
-          if (!controller.signal.aborted) {
-            setVerified(0);
+      if (inFlight.current || lease.messages.busy()) {
+        schedule(4000);
+        return;
+      }
+      inFlight.current = true;
+      setSyncing(true);
+      let nextDelay = 4000;
+      try {
+        const cached = await lease.messages.cached(conversation);
+        if (controller.signal.aborted) return;
+        setRows(cached);
+        if (navigator.onLine === false) return;
+        const result = await lease.messages.sync({ conversation, signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setRows(result.rows);
+        setVerified(result.verified);
+        setWarning(result.warning);
+        setSyncError('');
+        syncFailures = 0;
+        const pending = result.rows.find((row) => row.status === 'pending');
+        if (
+          pending &&
+          Number.isSafeInteger(pending.retryAt) &&
+          pending.retryAt <= Date.now() &&
+          navigator.onLine !== false
+        ) {
+          try {
+            const recovered = await lease.messages.retry({
+              conversation,
+              signal: controller.signal,
+              automatic: true,
+              expectedMessageId: pending.messageId,
+            });
+            if (controller.signal.aborted) return;
+            setRows(recovered);
+            if (!recovered.some((row) => row.status === 'pending')) setError('');
+          } catch (error) {
+            if (controller.signal.aborted) return;
             if (['SESSION_CHANGED', 'AUTHENTICATION_REQUIRED'].includes(error.code))
               invalidated.current?.();
-            setSyncError(error.message || 'Unable to check encrypted messages.');
+            setError(error.message || 'Unable to retry encrypted delivery.');
+            // A transient failure before the durable retry claim must not cause
+            // repeated identity/network checks at the normal polling interval.
+            if (transientDeliveryError(error))
+              nextDelay = deliveryDelay(error, pending.autoAttempts ?? 0);
+            const latest = await lease.messages.cached(conversation);
+            if (controller.signal.aborted) return;
+            setRows(latest);
           }
-        } finally {
-          inFlight.current = false;
-          if (!controller.signal.aborted) setSyncing(false);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setVerified(0);
+          if (['SESSION_CHANGED', 'AUTHENTICATION_REQUIRED'].includes(error.code))
+            invalidated.current?.();
+          setSyncError(error.message || 'Unable to check encrypted messages.');
+          nextDelay = transientDeliveryError(error) ? deliveryDelay(error, syncFailures) : 15000;
+          syncFailures = Math.min(syncFailures + 1, 2);
+        }
+      } finally {
+        inFlight.current = false;
+        if (!controller.signal.aborted) {
+          setSyncing(false);
+          schedule(nextDelay);
         }
       }
-      if (!controller.signal.aborted) timer = setTimeout(poll, 4000);
     }
+    window.addEventListener('online', connectionChanged);
+    window.addEventListener('offline', connectionChanged);
     void poll();
     return () => {
       controller.abort();
       clearTimeout(timer);
+      window.removeEventListener('online', connectionChanged);
+      window.removeEventListener('offline', connectionChanged);
       if (lifecycle.current === controller) lifecycle.current = null;
     };
   }, [lease, conversation]);
   useEffect(() => {
     if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight;
   }, [rows.length]);
-  const pending = rows.some((row) => row.status === 'pending');
+  const pendingRow = rows.find((row) => row.status === 'pending');
+  const pending = Boolean(pendingRow);
 
   async function submit(action) {
     const controller = lifecycle.current;
@@ -79,7 +143,7 @@ export default function EncryptedConversation({
       controller.signal.aborted ||
       inFlight.current ||
       lease.messages.busy() ||
-      (action !== 'discardPending' && !verified) ||
+      (action !== 'discardPending' && (!verified || !online || navigator.onLine === false)) ||
       (action === 'send' && (!validText(draft) || pending))
     )
       return;
@@ -125,14 +189,18 @@ export default function EncryptedConversation({
     <section className="encrypted-conversation" aria-label="Encrypted messages">
       <div className="encrypted-conversation__status">
         <span>
-          {verified
-            ? 'End-to-end encrypted · ' +
-              verified +
-              ' verified ' +
-              (verified === 1 ? 'device' : 'devices')
-            : syncing
-              ? 'Checking verified devices…'
-              : 'No verified recipient device'}
+          {!online
+            ? 'Offline · local history only'
+            : verified
+              ? 'End-to-end encrypted · ' +
+                verified +
+                ' verified ' +
+                (verified === 1 ? 'device' : 'devices')
+              : syncing
+                ? 'Checking verified devices…'
+                : syncError
+                  ? 'Unable to check encryption'
+                  : 'No verified recipient device'}
         </span>
         <button type="button" className="direct-conversation-action" onClick={onSecurity}>
           Security
@@ -146,9 +214,11 @@ export default function EncryptedConversation({
       >
         {rows.length === 0 && (
           <p className="encrypted-conversation__empty">
-            {verified
-              ? 'No messages yet. Start the conversation.'
-              : 'Verify your contact’s device to start messaging.'}
+            {!online
+              ? 'No local messages. Reconnect to check for new messages.'
+              : verified
+                ? 'No messages yet. Start the conversation.'
+                : 'Verify your contact’s device to start messaging.'}
           </p>
         )}
         {rows.map((row) => (
@@ -183,11 +253,19 @@ export default function EncryptedConversation({
       )}
       {pending && (
         <div className="encrypted-conversation__pending">
-          <span>A pending message is saved securely on this device.</span>
+          <span role="status">
+            {!online
+              ? 'Pending message saved. Waiting for connection.'
+              : Number.isSafeInteger(pendingRow.retryAt)
+                ? 'Pending message saved. Automatic retry scheduled.'
+                : pendingRow.autoAttempts >= MAX_AUTO_RETRIES
+                  ? 'Automatic retry limit reached. Retry manually or discard.'
+                  : 'Pending message saved. Retry manually or discard.'}
+          </span>
           <button
             className="direct-conversation-action"
             type="button"
-            disabled={busy || syncing || !verified}
+            disabled={busy || syncing || !verified || !online}
             onClick={() => void submit('retry')}
           >
             Retry
@@ -216,7 +294,7 @@ export default function EncryptedConversation({
           value={draft}
           maxLength={MESSAGE_MAX_CHARS * 2}
           onChange={(event) => setDraft(event.target.value)}
-          disabled={!verified || pending || busy}
+          disabled={!online || !verified || pending || busy}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -227,7 +305,7 @@ export default function EncryptedConversation({
         <button
           className="encrypted-conversation__send"
           type="submit"
-          disabled={!verified || pending || busy || syncing || !validText(draft)}
+          disabled={!online || !verified || pending || busy || syncing || !validText(draft)}
         >
           Send
         </button>

@@ -58,18 +58,32 @@ async function request(path, sessionId, payload, signal) {
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, ...payload }),
     });
-    data = await response.json();
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new AuthApiError(0, 'NETWORK_ERROR', 'Unable to reach the conversation service.');
   }
+  try {
+    data = await response.json();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (timeout.aborted)
+      throw new AuthApiError(0, 'NETWORK_ERROR', 'Unable to reach the conversation service.');
+    if (response.ok) throw invalidResponse();
+    // An upstream gateway may return HTML while unavailable.
+    data = null;
+  }
   if (!response.ok) {
     const code = data?.error?.code ?? 'REQUEST_FAILED';
-    throw new AuthApiError(
+    const error = new AuthApiError(
       response.status,
       code,
       Object.hasOwn(ERRORS, code) ? ERRORS[code] : 'The conversation request failed.',
     );
+    const retryAfter = response.headers.get('Retry-After');
+    if (retryAfter && /^\d+$/.test(retryAfter)) error.retryAfterMs = Number(retryAfter) * 1000;
+    else if (retryAfter && Number.isFinite(Date.parse(retryAfter)))
+      error.retryAfterMs = Math.max(0, Date.parse(retryAfter) - Date.now());
+    throw error;
   }
 
   if (data?.sessionId !== sessionId)

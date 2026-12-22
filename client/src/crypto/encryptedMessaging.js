@@ -19,6 +19,7 @@ import {
   acknowledgeEncryptedInbox,
 } from '../api/conversationApi.js';
 import { HISTORY_LIMIT } from './encryptedHistory.js';
+import { claimRetry, retryAfterFailure, retryState } from './deliveryRetry.js';
 
 const MAX_INBOUND_ATTEMPTS = 3;
 class InvalidDecryptedMessage extends Error {}
@@ -53,14 +54,16 @@ async function verifyEnvelope(signingKey, signature, message) {
     throw new Error('Message signature verification failed.');
 }
 function visibleRows(rows) {
-  return rows.map(({ id, messageId, direction, text, createdAt, status }) => ({
-    id,
-    messageId,
-    direction,
-    text,
-    createdAt,
-    status,
-  }));
+  return rows.map((row) => {
+    const { id, messageId, direction, text, createdAt, status } = row;
+    const visible = { id, messageId, direction, text, createdAt, status };
+    if (status === 'pending') {
+      const { attempts, nextAt } = retryState(row);
+      visible.autoAttempts = attempts;
+      visible.retryAt = nextAt;
+    }
+    return visible;
+  });
 }
 function assertConversation(conversation, identity) {
   if (
@@ -88,6 +91,7 @@ export function createEncryptedMessaging({
   sign,
   verifiedDirectory,
   prepareDevice,
+  now = Date.now,
   transport = {
     send: sendEncryptedMessage,
     inbox: fetchEncryptedInbox,
@@ -251,7 +255,28 @@ export function createEncryptedMessaging({
     row.status = 'sent';
     delete row.targets;
     delete row.plannedTargets;
+    delete row.deliveryRetry;
     await history.write(conversation.id, rows);
+  }
+  async function deliverWithRecovery(conversation, rows, row, signal) {
+    try {
+      await postPending(conversation, rows, row, signal);
+    } catch (error) {
+      try {
+        // Read the durable row rather than mutated in-memory progress. The last
+        // write might have failed after encryption or server acceptance.
+        const saved = await history.read(conversation.id);
+        const pending = saved.find((item) => item.id === row.id && item.status === 'pending');
+        if (pending) {
+          pending.deliveryRetry = retryAfterFailure(pending, error, now(), signal.aborted);
+          await history.write(conversation.id, saved);
+        }
+      } catch {
+        // If scheduling cannot be persisted, fail closed. The claim already
+        // disabled further automatic attempts; the user can still retry manually.
+      }
+      throw error;
+    }
   }
   async function signInbox(conversation, action, values) {
     const issuedAt = Date.now();
@@ -441,22 +466,30 @@ export function createEncryptedMessaging({
           status: 'pending',
           plannedTargets,
           targets: [],
+          deliveryRetry: { attempts: 0, nextAt: null },
         };
         signal.throwIfAborted();
         rows.push(row);
         // Save the message and original recipient identities before any session preparation.
         // Retry reuses committed envelopes and encrypts only those still missing.
         await history.write(conversation.id, rows);
-        await postPending(conversation, rows, row, signal);
+        await deliverWithRecovery(conversation, rows, row, signal);
         return visibleRows(rows);
       }, externalSignal);
     },
-    retry({ conversation, signal: externalSignal }) {
+    retry({ conversation, signal: externalSignal, automatic = false, expectedMessageId }) {
       return run(async (signal) => {
         assertConversation(conversation, identity);
         const rows = await history.read(conversation.id);
         const row = rows.find((x) => x.status === 'pending');
-        if (row) await postPending(conversation, rows, row, signal);
+        if (!row) return visibleRows(rows);
+        if (automatic && row.messageId !== expectedMessageId) return visibleRows(rows);
+        const claim = claimRetry(row, automatic, now());
+        if (!claim) return visibleRows(rows);
+        signal.throwIfAborted();
+        row.deliveryRetry = claim;
+        await history.write(conversation.id, rows);
+        await deliverWithRecovery(conversation, rows, row, signal);
         return visibleRows(rows);
       }, externalSignal);
     },

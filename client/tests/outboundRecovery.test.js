@@ -31,6 +31,7 @@ function fixture() {
     sent: [],
     records: new Map(),
     writes: 0,
+    now: 100000,
   };
   const history = {
     async read() {
@@ -45,6 +46,7 @@ function fixture() {
   function make(store = history) {
     return createEncryptedMessaging({
       identity,
+      now: () => state.now,
       sessionId: crypto.randomUUID(),
       history: store,
       run: (operation, signal = new AbortController().signal) => operation(signal),
@@ -56,7 +58,8 @@ function fixture() {
         assert.equal(pending.status, 'pending');
         assert.ok(pending.plannedTargets.some((item) => item.deviceId === device.deviceId));
         state.prepared.push(device.deviceId);
-        if (state.failPrepare === device.deviceId) throw new Error('simulated prepare failure');
+        if (state.failPrepare === device.deviceId)
+          throw state.prepareError ?? new Error('simulated prepare failure');
       },
       sdk: {
         UserId: class {},
@@ -113,7 +116,7 @@ function fixture() {
           } else {
             state.records.set(messageId, request);
           }
-          if (state.loseResponse) throw new Error('simulated lost response');
+          if (state.loseResponse) throw state.sendError ?? new Error('simulated lost response');
           state.onSend?.();
           return createdAt;
         },
@@ -306,4 +309,162 @@ test('a partially prepared message survives reopening real encrypted history', a
   } finally {
     reopened.close();
   }
+});
+
+const networkError = () =>
+  Object.assign(new Error('network unavailable'), {
+    code: 'NETWORK_ERROR',
+    status: 0,
+  });
+const auto = (messaging, messageId) =>
+  messaging.retry({ conversation, automatic: true, expectedMessageId: messageId });
+
+test('network failure schedules a durable retry and reuses the original ciphertext', async () => {
+  const { state, make } = fixture();
+  state.loseResponse = true;
+  state.sendError = networkError();
+  await assert.rejects(send(make()), /network unavailable/);
+  const [pending] = await make().cached(conversation);
+  assert.equal(pending.retryAt, state.now + 5000);
+  assert.equal(pending.autoAttempts, 0);
+  await auto(make(), pending.messageId);
+  assert.equal(state.sent.length, 1);
+  state.now = pending.retryAt;
+  state.loseResponse = false;
+  const rows = await auto(make(), pending.messageId);
+  assert.equal(rows[0].status, 'sent');
+  assert.deepEqual(state.sent[0], state.sent[1]);
+  assert.equal(state.encrypted.length, 2);
+  assert.equal(state.records.size, 1);
+});
+
+test('automatic retry budget survives reopening and stops after three attempts', async () => {
+  const { state, make } = fixture();
+  state.loseResponse = true;
+  state.sendError = networkError();
+  await assert.rejects(send(make()), /network unavailable/);
+  const id = state.rows[0].messageId;
+  for (const delay of [5000, 15000, 45000]) {
+    const [pending] = await make().cached(conversation);
+    assert.equal(pending.retryAt, state.now + delay);
+    state.now = pending.retryAt;
+    await assert.rejects(auto(make(), id), /network unavailable/);
+  }
+  const [exhausted] = await make().cached(conversation);
+  assert.equal(exhausted.autoAttempts, 3);
+  assert.equal(exhausted.retryAt, null);
+  state.now += 60000;
+  await auto(make(), id);
+  assert.equal(state.sent.length, 4);
+  assert.equal(state.records.size, 1);
+  assert.equal(state.encrypted.length, 2);
+  state.loseResponse = false;
+  await retry(make());
+  assert.equal(state.rows[0].status, 'sent');
+  assert.equal(state.records.size, 1);
+});
+
+test('manual retry resets the budget and explicitly grants a new recovery schedule', async () => {
+  const { state, make } = fixture();
+  state.loseResponse = true;
+  state.sendError = networkError();
+  await assert.rejects(send(make()), /network unavailable/);
+  state.rows[0].deliveryRetry = { attempts: 3, nextAt: null };
+  await assert.rejects(retry(make()), /network unavailable/);
+  assert.deepEqual(state.rows[0].deliveryRetry, { attempts: 0, nextAt: state.now + 5000 });
+});
+
+test('rate limit honors Retry-After, without consuming the retry before it is due', async () => {
+  const { state, make } = fixture();
+  state.failPrepare = devices[1].deviceId;
+  state.prepareError = Object.assign(new Error('rate limited'), {
+    code: 'CONVERSATION_RATE_LIMITED',
+    status: 429,
+    retryAfterMs: 900000,
+  });
+  await assert.rejects(send(make()), /rate limited/);
+  const [pending] = await make().cached(conversation);
+  assert.equal(pending.retryAt, state.now + 900000);
+  state.now += 899999;
+  await auto(make(), pending.messageId);
+  assert.equal(state.encrypted.length, 1);
+  assert.equal(state.sent.length, 0);
+  state.now++;
+  state.failPrepare = null;
+  await auto(make(), pending.messageId);
+  assert.equal(state.encrypted.length, 2);
+});
+
+test('nontransient failures and invalid responses do not schedule automatic retry', async () => {
+  for (const [code, status] of [
+    ['MESSAGE_ID_CONFLICT', 409],
+    ['CRYPTO_PEER_KEYS_CHANGED', 409],
+    ['INVALID_CONVERSATION_RESPONSE', 502],
+    ['SESSION_CHANGED', 409],
+    ['CRYPTO_NO_ONE_TIME_KEYS', 409],
+  ]) {
+    const { state, make } = fixture();
+    state.failPrepare = devices[1].deviceId;
+    state.prepareError = Object.assign(new Error('blocked'), { code, status });
+    await assert.rejects(send(make()), /blocked/);
+    const [pending] = await make().cached(conversation);
+    assert.equal(pending.retryAt, null);
+    state.now += 60000;
+    await auto(make(), pending.messageId);
+    assert.equal(state.prepared.length, 2);
+    assert.equal(state.sent.length, 0);
+  }
+});
+
+test('trust loss stops an already scheduled automatic retry', async () => {
+  const { state, make } = fixture();
+  state.loseResponse = true;
+  state.sendError = networkError();
+  await assert.rejects(send(make()), /network unavailable/);
+  const [pending] = await make().cached(conversation);
+  state.now = pending.retryAt;
+  state.directory = [devices[0]];
+  await assert.rejects(auto(make(), pending.messageId), /no longer verified/);
+  assert.equal((await make().cached(conversation))[0].retryAt, null);
+  assert.equal(state.sent.length, 1);
+  assert.equal(state.encrypted.length, 2);
+});
+
+test('stale automatic retry and failed claim write cannot send a message', async () => {
+  const { state, make } = fixture();
+  state.loseResponse = true;
+  state.sendError = networkError();
+  await assert.rejects(send(make()), /network unavailable/);
+  const [pending] = await make().cached(conversation);
+  state.now = pending.retryAt;
+  await auto(make(), crypto.randomUUID());
+  assert.equal(state.sent.length, 1);
+  state.failWrite = () => true;
+  await assert.rejects(auto(make(), pending.messageId), /write failure/);
+  assert.equal(state.sent.length, 1);
+  assert.equal(state.encrypted.length, 2);
+});
+
+test('cancelled automatic attempt does not leave a new scheduled retry', async () => {
+  const { state, make } = fixture();
+  state.failPrepare = devices[1].deviceId;
+  state.prepareError = networkError();
+  await assert.rejects(send(make()), /network unavailable/);
+  const [pending] = await make().cached(conversation);
+  state.now = pending.retryAt;
+  state.failPrepare = null;
+  const controller = new AbortController();
+  state.onEncrypt = () => controller.abort();
+  await assert.rejects(
+    make().retry({
+      conversation,
+      automatic: true,
+      expectedMessageId: pending.messageId,
+      signal: controller.signal,
+    }),
+    { name: 'AbortError' },
+  );
+  assert.equal((await make().cached(conversation))[0].retryAt, null);
+  assert.equal(state.sent.length, 0);
+  assert.equal(state.rows[0].targets.length, 2);
 });

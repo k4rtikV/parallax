@@ -57,3 +57,24 @@ test('client validates session, conversation ownership and peer binding', async 
     { code: 'INVALID_CONVERSATION_RESPONSE' },
   );
 });
+
+test('conversation request distinguishes retryable gateways, malformed success and rate limits', async (t) => {
+  let response = new Response('gateway down', { status: 503 });
+  t.mock.method(globalThis, 'fetch', async () => response);
+  await assert.rejects(() => listConversations(identity), {
+    code: 'REQUEST_FAILED',
+    status: 503,
+  });
+  response = new Response('not json');
+  await assert.rejects(() => listConversations(identity), {
+    code: 'INVALID_CONVERSATION_RESPONSE',
+  });
+  response = new Response(JSON.stringify({ error: { code: 'CONVERSATION_RATE_LIMITED' } }), {
+    status: 429,
+    headers: { 'Retry-After': '900' },
+  });
+  await assert.rejects(() => listConversations(identity), {
+    code: 'CONVERSATION_RATE_LIMITED',
+    retryAfterMs: 900000,
+  });
+});
