@@ -20,6 +20,9 @@ import {
 } from '../api/conversationApi.js';
 import { HISTORY_LIMIT } from './encryptedHistory.js';
 
+const MAX_INBOUND_ATTEMPTS = 3;
+class InvalidDecryptedMessage extends Error {}
+
 function sameDevice(a, b) {
   return (
     a.deviceId === b.deviceId && a.signingKey === b.signingKey && a.agreementKey === b.agreementKey
@@ -270,20 +273,34 @@ export function createEncryptedMessaging({
       [action === 'read' ? 'senderDeviceIds' : 'ids']: values,
     };
   }
-  async function decryptIncoming(conversation, message, device) {
-    const content = parseCiphertext(
-      message.target.ciphertext,
-      device.agreementKey,
-      identity.keys.curve25519,
-    );
-    await verifyEnvelope(
-      device.signingKey,
-      message.target.signature,
-      envelopeSignatureMessage(message),
-    );
-    const actual = await actualDevice(conversation.peer.id, device);
-    actual.free?.();
-    // SDK validates Olm sender, recipient and signing key. The application also checks the pinned device and encrypted message scope.
+  // At most one authenticated plaintext may be awaiting a local storage commit.
+  // It is scoped to this unlocked lease and must never be acknowledged until durable.
+  let receiveCheckpoint = null;
+  function completeReceived(row, text) {
+    row.text = text;
+    row.status = 'received';
+    delete row.receiveAttempts;
+  }
+  async function flushReceived() {
+    if (!receiveCheckpoint) return;
+    const { conversationId, id, signature, text } = receiveCheckpoint;
+    const rows = await history.read(conversationId);
+    const row = rows.find((item) => item.direction === 'in' && item.id === id);
+    if (
+      !row ||
+      row.signature !== signature ||
+      !['receiving', 'received'].includes(row.status) ||
+      (row.status === 'received' && row.text !== text)
+    )
+      throw new Error('Pending receive checkpoint conflicts with local history.');
+    if (row.status !== 'received') {
+      completeReceived(row, text);
+      await history.write(conversationId, rows);
+    }
+    receiveCheckpoint = null;
+  }
+  async function decryptIncoming(conversation, message, device, content) {
+    // The outer signature, recipient binding and current SDK trust have already been checked.
     const events = await machine.receiveSyncChangesMsc4186(
       JSON.stringify([
         {
@@ -306,11 +323,18 @@ export function createEncryptedMessaging({
           info.senderDevice?.toString() !== device.deviceId ||
           info.sender.toString() !== '@' + conversation.peer.id + ':parallax.invalid'
         )
-          throw new Error('The decrypted message sender is not verified.');
+          throw new InvalidDecryptedMessage('The decrypted message sender is not verified.');
       } finally {
         info.free?.();
       }
-      const event = JSON.parse(events[0].rawEvent);
+      let event;
+      try {
+        event = JSON.parse(events[0].rawEvent);
+      } catch {
+        throw new InvalidDecryptedMessage('Invalid decrypted message.');
+      }
+      if (!event || typeof event !== 'object')
+        throw new InvalidDecryptedMessage('Invalid decrypted message.');
       const value = event.content;
       if (
         event.type !== MESSAGE_TYPE ||
@@ -332,7 +356,7 @@ export function createEncryptedMessaging({
         value.recipientDeviceId !== identity.deviceId ||
         !validText(value.text)
       )
-        throw new Error('Encrypted message scope did not match.');
+        throw new InvalidDecryptedMessage('Encrypted message scope did not match.');
       return value.text;
     } finally {
       events.forEach((event) => event.free?.());
@@ -378,6 +402,17 @@ export function createEncryptedMessaging({
 
   return {
     busy,
+    async close() {
+      // The owner waits for the active operation before closing. Best-effort final
+      // persistence, then release plaintext even if storage remains unavailable.
+      try {
+        await flushReceived();
+      } catch {
+        // The ciphertext is still unacknowledged on the server.
+      } finally {
+        receiveCheckpoint = null;
+      }
+    },
     async cached(conversation) {
       assertConversation(conversation, identity);
       return visibleRows(await history.read(conversation.id));
@@ -438,29 +473,46 @@ export function createEncryptedMessaging({
     sync({ conversation, signal: externalSignal }) {
       return run(async (signal) => {
         assertConversation(conversation, identity);
+        // Recover a successful decryption whose history write failed, before
+        // attempting any further SDK receive or requesting another inbox batch.
+        await flushReceived();
         const rows = await history.read(conversation.id);
         const devices = await verifiedDirectory(conversation, signal);
         if (!devices.length) return { rows: visibleRows(rows), verified: 0, warning: '' };
         const fields = await signInbox(conversation, 'read', devices.map((x) => x.deviceId).sort());
         signal.throwIfAborted();
         const messages = await transport.inbox({ ...requestFields(conversation, signal), fields });
-        const ack = [];
+        const ack = new Set();
         let warning = '';
         for (const message of messages) {
           signal.throwIfAborted();
           const device = knownEnvelope(conversation, message, devices);
           const id = message.senderDeviceId + ':' + message.messageId;
-          // Authenticate every delivery, including redelivery, before acknowledging it.
+          // Authenticate and validate every delivery, including redelivery, before ack.
           await verifyEnvelope(
             device.signingKey,
             message.target.signature,
             envelopeSignatureMessage(message),
           );
+          const content = parseCiphertext(
+            message.target.ciphertext,
+            device.agreementKey,
+            identity.keys.curve25519,
+          );
+          const actual = await actualDevice(conversation.peer.id, device);
+          actual.free?.();
+          signal.throwIfAborted();
           let row = rows.find((x) => x.id === id && x.direction === 'in');
-          if (row && row.signature !== message.target.signature)
+          if (
+            row &&
+            (row.signature !== message.target.signature ||
+              row.messageId !== message.messageId ||
+              !['receiving', 'received', 'failed'].includes(row.status))
+          )
             throw new Error('Conflicting message identifier. Delivery blocked.');
           if (row?.status === 'received') {
-            ack.push(message.id);
+            if (!validText(row.text)) throw new Error('Invalid received history record.');
+            ack.add(message.id);
             continue;
           }
           if (row?.status === 'failed') {
@@ -478,30 +530,61 @@ export function createEncryptedMessaging({
               createdAt: message.createdAt,
               status: 'receiving',
               signature: message.target.signature,
+              receiveAttempts: 0,
             };
             rows.push(row);
-            // Journal before the non-transactional SDK decryption step.
-            await history.write(conversation.id, rows);
           }
-          let text;
-          try {
-            text = await decryptIncoming(conversation, message, device);
-          } catch {
+          // Legacy receiving records have no attempt counter. Bound retries across reloads.
+          const attempts = row.receiveAttempts ?? 0;
+          if (!Number.isSafeInteger(attempts) || attempts < 0 || attempts > MAX_INBOUND_ATTEMPTS)
+            throw new Error('Invalid inbound recovery record.');
+          if (attempts === MAX_INBOUND_ATTEMPTS) {
             row.status = 'failed';
             await history.write(conversation.id, rows);
             warning =
               'Some encrypted messages could not be decrypted. Their ciphertext remains on the server.';
             continue;
           }
-          row.text = text;
-          row.status = 'received';
-          // Always finish the durable history write after consuming ciphertext, even if locking.
+          row.receiveAttempts = attempts + 1;
+          // Journal each attempt before the SDK can consume the Olm ciphertext.
+          // If this fails, neither decrypt nor acknowledge.
           await history.write(conversation.id, rows);
-          ack.push(message.id);
+          signal.throwIfAborted();
+          let text;
+          try {
+            text = await decryptIncoming(conversation, message, device, content);
+          } catch (error) {
+            if (
+              error instanceof InvalidDecryptedMessage ||
+              row.receiveAttempts >= MAX_INBOUND_ATTEMPTS
+            ) {
+              row.status = 'failed';
+              await history.write(conversation.id, rows);
+              warning =
+                'Some encrypted messages could not be decrypted. Their ciphertext remains on the server.';
+            } else {
+              warning = 'An encrypted message is awaiting recovery. Retrying on the next sync.';
+            }
+            continue;
+          }
+          receiveCheckpoint = {
+            conversationId: conversation.id,
+            id,
+            signature: row.signature,
+            text,
+          };
+          completeReceived(row, text);
+          // Persist even if cancellation arrives during the SDK call. On a write
+          // failure, keep the checkpoint in this unlocked lease for the next sync.
+          await history.write(conversation.id, rows);
+          receiveCheckpoint = null;
+          ack.add(message.id);
         }
         signal.throwIfAborted();
-        if (ack.length) {
-          const fields = await signInbox(conversation, 'ack', ack);
+        if (ack.size) {
+          const fields = await signInbox(conversation, 'ack', [...ack]);
+          await checkIdentity(auth);
+          signal.throwIfAborted();
           await transport.ack({ ...requestFields(conversation, signal), fields });
         }
         return { rows: visibleRows(rows), verified: devices.length, warning };

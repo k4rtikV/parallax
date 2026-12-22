@@ -497,6 +497,7 @@ export function createPeerVerification({
       closed = true;
       shutdown.abort();
       if (running) await running.catch(() => {});
+      await messages?.close();
     },
   };
 }

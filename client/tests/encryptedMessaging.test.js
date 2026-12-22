@@ -252,6 +252,7 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
   const hB = await openEncryptedHistory({ identity: b.identity, passphrase, backend: backB });
   let failSend = true,
     failAck = true,
+    failReceiveWrite = true,
     claimed = [];
   let sentBody, inboxBody;
   const transport = (device) => ({
@@ -307,7 +308,16 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
       messageTransport: transport(device),
     });
   const pa = makePeers(a, hA),
-    pb = makePeers(b, hB);
+    pb = makePeers(b, {
+      ...hB,
+      async write(id, rows) {
+        if (failReceiveWrite && rows.some((row) => row.status === 'received')) {
+          failReceiveWrite = false;
+          throw new Error('simulated post-decrypt history write failure');
+        }
+        await hB.write(id, rows);
+      },
+    });
   const ca = conversation(bId),
     cb = conversation(aId);
   const first = 'hello from _actvt 👋';
@@ -358,6 +368,12 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
     assert.deepEqual(await pb.messages.cached(cb), []);
     assert.equal(records[0].targets[0].receivedAt, null);
     records[0].targets[0].ciphertext = savedCiphertext;
+    await assert.rejects(
+      pb.messages.sync({ conversation: cb }),
+      /simulated post-decrypt history write failure/,
+    );
+    assert.equal((await pb.messages.cached(cb))[0].status, 'receiving');
+    assert.equal(records[0].targets[0].receivedAt, null);
     await assert.rejects(pb.messages.sync({ conversation: cb }), /simulated lost ack/);
     assert.equal((await pb.messages.cached(cb))[0].text, first);
     assert.equal(records[0].targets[0].receivedAt, null);
