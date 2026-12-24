@@ -101,3 +101,21 @@ test('shutdown closes live streams and rejects new subscriptions', () => {
   assert.equal(res.writableEnded, true);
   assert.equal(subscribe(hub, 'b', 'one').accepted, false);
 });
+
+test('one account stream wakes across conversations without revealing conversation identifiers', async () => {
+  const hub = createRealtimeInbox();
+  const account = subscribe(hub, 'bob', null).res;
+  const other = subscribe(hub, 'alice', null).res;
+  hub.publish({ recipientAccountId: 'bob', conversationId: 'one' });
+  await tick();
+  hub.publish({ recipientAccountId: 'bob', conversationId: 'two' });
+  await tick();
+  assert.deepEqual(account.frames, [
+    'event: ready\ndata: {}\n\n',
+    'event: inbox\ndata: {}\n\n',
+    'event: inbox\ndata: {}\n\n',
+  ]);
+  assert.equal(other.frames.length, 1);
+  account.emit('close');
+  other.emit('close');
+});

@@ -1,5 +1,5 @@
 import { AuthApiError } from './authApi.js';
-import { MESSAGE_ID, INBOX_BATCH, matches } from '@parallax/shared';
+import { MESSAGE_ID, INBOX_BATCH, PENDING_SCAN_BATCH, matches } from '@parallax/shared';
 
 const ID_PATTERN = /^[a-f0-9]{24}$/;
 const SESSION_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -136,6 +136,25 @@ export async function listConversations({ accountId, sessionId, after = null, si
     (!validId(data.nextCursor) ||
       conversations.length !== 50 ||
       data.nextCursor !== conversations.at(-1)?.id)
+  )
+    throw invalidResponse();
+  return { conversations, nextCursor: data.nextCursor };
+}
+
+export async function fetchPendingInbox({ accountId, sessionId, fields, signal }) {
+  const data = await request('/pending-inbox', sessionId, fields, signal);
+  if (!Array.isArray(data.conversations) || data.conversations.length > PENDING_SCAN_BATCH)
+    throw invalidResponse();
+  const conversations = data.conversations.map((value) => validateConversation(value, accountId));
+  for (let i = 0; i < conversations.length; i++) {
+    const previous = i === 0 ? fields.after : conversations[i - 1].id;
+    if (previous !== null && conversations[i].id <= previous) throw invalidResponse();
+  }
+  if (
+    data.nextCursor !== null &&
+    (!validId(data.nextCursor) ||
+      (fields.after !== null && data.nextCursor <= fields.after) ||
+      conversations.some((conversation) => conversation.id > data.nextCursor))
   )
     throw invalidResponse();
   return { conversations, nextCursor: data.nextCursor };

@@ -92,7 +92,7 @@ export function createRealtimeInbox({
     for (const connection of connections) {
       if (
         connection.accountId === recipientAccountId &&
-        connection.conversationId === conversationId
+        (connection.conversationId === null || connection.conversationId === conversationId)
       )
         void connection.notify();
     }

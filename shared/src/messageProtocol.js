@@ -98,3 +98,16 @@ export function inboxSignatureMessage({
     values,
   ]);
 }
+
+export const PENDING_SCAN_BATCH = 12;
+
+export function pendingInboxSignatureMessage({ accountId, deviceId, sessionId, issuedAt, after }) {
+  return JSON.stringify([
+    'parallax:pending-inbox:v1',
+    accountId,
+    deviceId,
+    sessionId,
+    issuedAt,
+    after,
+  ]);
+}

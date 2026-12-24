@@ -1,6 +1,6 @@
 // SSE hints are not delivery events. Only the signed inbox may change history.
 export function openInboxEvents({
-  conversationId,
+  conversationId = null,
   sessionId,
   onReady,
   onInbox,
@@ -40,8 +40,8 @@ export function openInboxEvents({
     if (closed || !EventSourceClass) return;
     try {
       const current = new EventSourceClass(
-        '/api/conversations/' +
-          encodeURIComponent(conversationId) +
+        '/api/conversations' +
+          (conversationId === null ? '' : '/' + encodeURIComponent(conversationId)) +
           '/events?sessionId=' +
           encodeURIComponent(sessionId),
       );

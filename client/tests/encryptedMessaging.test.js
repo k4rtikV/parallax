@@ -14,6 +14,7 @@ import {
 } from '../../server/src/security/sessionToken.js';
 import { DEVELOPMENT_ORIGIN } from '../../server/src/middleware/authSecurity.js';
 import EncryptedMessage from '../../server/src/models/EncryptedMessage.js';
+import { pendingInboxSignatureMessage } from '@parallax/shared';
 
 const aId = '0123456789abcdef01234567',
   bId = '0123456789abcdef01234568',
@@ -113,6 +114,10 @@ function mockModels(devices) {
   const match = (x, filter) => Object.entries(filter).every(([key, value]) => x[key] === value);
   const models = {
     userModel: {
+      find(filter) {
+        return query([aId, bId, cId].filter((id) => filter._id.$in.includes(id))
+          .map((id) => ({ _id: id, username: '_user', status: 'active' })));
+      },
       findOne(filter) {
         return query(
           [aId, bId, cId].includes(filter._id)
@@ -122,6 +127,10 @@ function mockModels(devices) {
       },
     },
     conversationModel: {
+      find(filter) {
+        return query(filter._id.$in.includes(conversationId) &&
+          filter.$or.some((f) => match(saved, f)) ? [saved] : []);
+      },
       findOne(filter) {
         return query(
           filter._id === conversationId && filter.$or.some((f) => match(saved, f)) ? saved : null,
@@ -151,6 +160,13 @@ function mockModels(devices) {
         return record;
       },
       find(filter) {
+        if (!filter.senderDeviceId) {
+          return query(records.filter((x) =>
+            x.recipientAccountId === filter.recipientAccountId &&
+            (!filter.conversationId || x.conversationId > filter.conversationId.$gt) &&
+            x.targets.some((target) => match(target, filter.targets.$elemMatch))
+          ).map((x) => ({ conversationId: x.conversationId })));
+        }
         return query(
           records
             .filter(
@@ -217,10 +233,10 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
-  async function events(accountId, expectedSession = sessionId, headers = {}) {
+  async function events(accountId, expectedSession = sessionId, headers = {}, accountWide = false) {
     return fetch(
       'http://127.0.0.1:' + server.address().port + '/api/conversations/' +
-        conversationId + '/events?sessionId=' + encodeURIComponent(expectedSession),
+        (accountWide ? '' : conversationId + '/') + 'events?sessionId=' + encodeURIComponent(expectedSession),
       {
         signal: AbortSignal.timeout(5000),
         headers: {
@@ -230,6 +246,34 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
         },
       },
     );
+  }
+  async function pendingHttp(device, override = {}) {
+    const accountId = device.identity.accountId;
+    const deviceId = device.identity.deviceId;
+    const issuedAt = Date.now();
+    const after = null;
+    const signatures = await device.machine.sign(pendingInboxSignatureMessage({
+      accountId, deviceId, sessionId, issuedAt, after,
+    }));
+    let signature;
+    try {
+      signature = JSON.parse(signatures.asJSON())[device.identity.userId]['ed25519:' + deviceId];
+    } finally {
+      signatures.free?.();
+    }
+    const response = await fetch(
+      'http://127.0.0.1:' + server.address().port + '/api/conversations/pending-inbox',
+      {
+        method: 'POST',
+        headers: {
+          Origin: DEVELOPMENT_ORIGIN,
+          'Content-Type': 'application/json',
+          Cookie: SESSION_COOKIE_NAME + '=' + tokens.get(accountId),
+        },
+        body: JSON.stringify({ sessionId, deviceId, issuedAt, after, signature, ...override }),
+      },
+    );
+    return { status: response.status, data: await response.json() };
   }
   async function http(action, accountId, body) {
     const res = await fetch(
@@ -340,6 +384,8 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
   try {
     for (const [response, status] of [
       [await events(null), 401],
+      [await events(null, sessionId, {}, true), 401],
+      [await events(bId, 'wrong', {}, true), 409],
       [await events(cId), 404],
       [await events(bId, 'wrong'), 409],
       [await events(bId, sessionId, { Origin: 'https://untrusted.example' }), 403],
@@ -348,7 +394,7 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
       assert.equal(response.status, status);
       await response.body.cancel();
     }
-    const live = await events(bId);
+    const live = await events(bId, sessionId, {}, true);
     assert.equal(live.status, 200);
     assert.match(live.headers.get('Content-Type'), /^text\/event-stream/);
     reader = live.body.getReader();
@@ -384,6 +430,13 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
     assert.equal(await frame(), 'event: inbox\ndata: {}');
     await reader.cancel();
     reader = undefined;
+    const pending = await pendingHttp(b);
+    assert.equal(pending.status, 200);
+    assert.deepEqual(pending.data.conversations.map((item) => item.id), [conversationId]);
+    assert.equal(pending.data.nextCursor, null);
+    assert.deepEqual((await pendingHttp(extra)).data.conversations, []);
+    assert.deepEqual((await pendingHttp(a)).data.conversations, []);
+    assert.equal((await pendingHttp(b, { signature: 'A'.repeat(86) })).status, 403);
     assert.equal(records[0].targets.length, 1);
     assert.equal(records[0].targets[0].deviceId, b.device.deviceId);
     assert.deepEqual(claimed, [b.device.deviceId]);
@@ -443,6 +496,10 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
     assert.equal(synced.rows.length, 1);
     assert.equal(synced.rows[0].text, first);
     assert.ok(records[0].targets[0].receivedAt instanceof Date);
+    assert.deepEqual((await pendingHttp(b)).data.conversations, []);
+    assert.equal(await pb.messages.unreadCount(cb), 1);
+    await pb.messages.markRead({ conversation: cb, displayedIds: [synced.rows[0].id] });
+    assert.equal(await pb.messages.unreadCount(cb), 0);
     const sent = await pb.messages.send({ conversation: cb, text: second });
     assert.equal(sent.at(-1).status, 'sent');
     assert.equal(records.length, 2);

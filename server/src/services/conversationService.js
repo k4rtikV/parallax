@@ -95,6 +95,27 @@ export async function listDirectConversations({ accountId, after, userModel, con
   };
 }
 
+// Resolve only owned conversations. Pending inbox discovery never returns
+// another account's conversation, even if an inconsistent message exists.
+export async function resolveOwnedConversations({ accountId, ids, userModel, conversationModel }) {
+  if (!ids.length) return [];
+  const conversations = await conversationModel
+    .find({ _id: { $in: ids }, ...ownedBy(accountId) })
+    .sort({ _id: 1 })
+    .lean();
+  const peers = await userModel
+    .find({
+      _id: { $in: conversations.map((conversation) => peerIdOf(conversation, accountId)) },
+      status: USER_STATUS.ACTIVE,
+    })
+    .select('_id username')
+    .lean();
+  const byId = new Map(peers.map((peer) => [String(peer._id), peer]));
+  return conversations.map((conversation) =>
+    toConversation(conversation, accountId, byId.get(peerIdOf(conversation, accountId))),
+  );
+}
+
 /*
  * Return signed public device identity bundles for the other participant only.
  * Registration does not establish trust. No one-time or fallback keys are

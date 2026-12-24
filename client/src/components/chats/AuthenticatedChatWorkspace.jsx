@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { getPeerDevices, listConversations, openConversation } from '../../api/conversationApi.js';
 import AuthenticatedDiscovery from './AuthenticatedDiscovery.jsx';
 import CryptoStorePanel from '../crypto/CryptoStorePanel.jsx';
 import EncryptedConversation from './EncryptedConversation.jsx';
+import { openInboxEvents } from '../../crypto/inboxEvents.js';
+import { createInboxSignal, startBackgroundInbox } from '../../crypto/backgroundInbox.js';
 
 import './AuthenticatedChatWorkspace.css';
 
@@ -21,7 +23,12 @@ function Avatar({ username }) {
   );
 }
 
-function ConversationDirectory({ account, sessionId, selectedId, onSelect, onSessionInvalidated }) {
+const EMPTY_NOTIFICATIONS = Object.freeze({ counts: {}, conversations: {}, error: '' });
+
+function ConversationDirectory({
+  account, sessionId, selectedId, onSelect, onSessionInvalidated,
+  lease, notifications, onUnread,
+}) {
   const [conversations, setConversations] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [busy, setBusy] = useState(true);
@@ -84,6 +91,31 @@ function ConversationDirectory({ account, sessionId, selectedId, onSelect, onSes
     };
   }, [load]);
 
+  const visibleConversations = useMemo(() => {
+    const byId = new Map(Object.values(notifications.conversations).map((item) => [item.id, item]));
+    for (const item of conversations) byId.set(item.id, item);
+    return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  }, [conversations, notifications.conversations]);
+
+  useEffect(() => {
+    if (!lease?.messages) return;
+    let cancelled = false;
+    async function restoreUnread() {
+      for (const conversation of conversations) {
+        if (cancelled) return;
+        if (!conversation.peer.username) continue;
+        try {
+          const count = await lease.messages.unreadCount(conversation);
+          if (!cancelled) onUnread(conversation.id, count, true);
+        } catch {
+          // The background or foreground sync reports inaccessible history.
+        }
+      }
+    }
+    void restoreUnread();
+    return () => { cancelled = true; };
+  }, [conversations, lease, onUnread]);
+
   async function open(user, signal) {
     const conversation = await openConversation({
       accountId: account.id,
@@ -128,13 +160,18 @@ function ConversationDirectory({ account, sessionId, selectedId, onSelect, onSes
             {error}
           </p>
         )}
-        {!error && conversations.length === 0 && (
+        {!!notifications.error && (
+          <p className="direct-conversation-status" role="status">
+            {notifications.error}
+          </p>
+        )}
+        {!error && visibleConversations.length === 0 && (
           <div className="conversation-list__empty" role="status">
             <strong>{busy ? 'Loading conversations…' : 'No conversations yet'}</strong>
             {!busy && <p>Find a user by their exact username to begin.</p>}
           </div>
         )}
-        {conversations.map((conversation) => (
+        {visibleConversations.map((conversation) => (
           <button
             key={conversation.id}
             type="button"
@@ -154,6 +191,13 @@ function ConversationDirectory({ account, sessionId, selectedId, onSelect, onSes
                 {conversation.peer.username ? 'Encrypted conversation' : 'Account unavailable'}
               </span>
             </span>
+            {lease && notifications.counts[conversation.id] > 0 && (
+              <span className="conversation-item__meta">
+                <span className="conversation-item__unread" aria-label={notifications.counts[conversation.id] + ' unread messages'}>
+                  {notifications.counts[conversation.id]}
+                </span>
+              </span>
+            )}
           </button>
         ))}
         {cursor && (
@@ -426,8 +470,94 @@ function AuthenticatedChatWorkspace({
   const selected = selection?.scope === scope ? selection.conversation : null;
   const lease = leaseState?.scope === scope && !sessionBusy ? leaseState.lease : null;
   const showChat = !!(active && selected?.peer.username && lease?.messages && !showSecurity);
+  const channel = useMemo(() => createInboxSignal(), [lease]);
+  const latestLease = useRef(null);
+  const foreground = useRef({ activeId: null, paused: false });
+  const invalidated = useRef(onSessionInvalidated);
+  const [notificationState, setNotificationState] = useState(null);
+  const notifications =
+    lease && notificationState?.lease === lease ? notificationState : EMPTY_NOTIFICATIONS;
+
+  useLayoutEffect(() => {
+    latestLease.current = lease;
+    foreground.current = {
+      activeId: showChat ? selected.id : null,
+      paused: Boolean(active && selected && showSecurity),
+    };
+    invalidated.current = onSessionInvalidated;
+  }, [lease, active, selected, showChat, showSecurity, onSessionInvalidated]);
+
+  const onUnread = useCallback((id, count, restoreOnly = false) => {
+    if (!lease || latestLease.current !== lease) return;
+    setNotificationState((previous) => {
+      const state = previous?.lease === lease ? previous : { ...EMPTY_NOTIFICATIONS, lease };
+      if (Object.hasOwn(state.counts, id) && (restoreOnly || state.counts[id] === count)) return state;
+      return { ...state, counts: { ...state.counts, [id]: count } };
+    });
+  }, [lease]);
+
+  useEffect(() => {
+    if (!lease?.messages) return;
+    let stopped = false;
+    let stopEvents;
+    function update(mutator) {
+      if (stopped || latestLease.current !== lease) return;
+      setNotificationState((previous) => {
+        const state = previous?.lease === lease ? previous : { ...EMPTY_NOTIFICATIONS, lease };
+        return mutator(state);
+      });
+    }
+    const background = startBackgroundInbox({
+      messages: lease.messages,
+      channel,
+      getForeground: () => foreground.current,
+      onFound: (page) => update((state) => {
+        const conversations = { ...state.conversations };
+        let changed = false;
+        for (const item of page) {
+          const old = conversations[item.id];
+          if (!old || old.peer.username !== item.peer.username) {
+            conversations[item.id] = item;
+            changed = true;
+          }
+        }
+        return changed ? { ...state, conversations } : state;
+      }),
+      onUnread,
+      onError: (error) => {
+        if (stopped) return;
+        if (error) handleAuthError(error, invalidated.current);
+        const message = error ? 'Background synchronization will retry.' : '';
+        update((state) => state.error === message ? state : { ...state, error: message });
+      },
+    });
+    function connect() {
+      stopEvents?.();
+      channel.notify(false);
+      if (navigator.onLine === false) return;
+      stopEvents = openInboxEvents({
+        sessionId,
+        onReady: () => channel.notify(true),
+        onInbox: () => channel.notify(),
+        onUnavailable: () => channel.notify(false),
+      });
+      background.wake();
+    }
+    window.addEventListener('online', connect);
+    window.addEventListener('offline', connect);
+    connect();
+    return () => {
+      stopped = true;
+      stopEvents?.();
+      background.stop();
+      window.removeEventListener('online', connect);
+      window.removeEventListener('offline', connect);
+    };
+  }, [lease, sessionId, channel, onUnread]);
+
   const onLeaseChange = useCallback(
     (lease) => {
+      if (!lease) setNotificationState(null);
       setLeaseState((previous) =>
         lease ? { scope, lease } : previous?.scope === scope ? null : previous,
       );
@@ -444,6 +574,9 @@ function AuthenticatedChatWorkspace({
             account={account}
             sessionId={sessionId}
             selectedId={selected?.id}
+            lease={lease}
+            notifications={notifications}
+            onUnread={onUnread}
             onSelect={(conversation) => {
               setSelection({ scope, conversation });
               setShowSecurity(false);
@@ -489,7 +622,8 @@ function AuthenticatedChatWorkspace({
             key={scope + ':' + selected.id}
             conversation={selected}
             lease={lease}
-            sessionId={sessionId}
+            channel={channel}
+            onUnread={onUnread}
             onSessionInvalidated={onSessionInvalidated}
             onSecurity={() => setShowSecurity(true)}
           />

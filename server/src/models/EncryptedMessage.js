@@ -62,6 +62,11 @@ schema.index(
   { name: 'encrypted_message_inbox' },
 );
 
+schema.index(
+  { recipientAccountId: 1, 'targets.deviceId': 1, 'targets.receivedAt': 1, conversationId: 1 },
+  { name: 'encrypted_message_pending_conversations' },
+);
+
 export function getEncryptedMessageModel(connection = mongoose.connection) {
   return connection.models.EncryptedMessage ?? connection.model('EncryptedMessage', schema);
 }

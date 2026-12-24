@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openConversation, listConversations, getPeerDevices } from '../src/api/conversationApi.js';
+import { openConversation, listConversations, getPeerDevices, fetchPendingInbox } from '../src/api/conversationApi.js';
 
 const accountId = '0123456789abcdef01234567';
 const peerId = '0123456789abcdef01234568';
@@ -77,4 +77,19 @@ test('conversation request distinguishes retryable gateways, malformed success a
     code: 'CONVERSATION_RATE_LIMITED',
     retryAfterMs: 900000,
   });
+});
+
+test('pending discovery validates session, distinct ordered conversations and advancing cursor', async (t) => {
+  let result = { sessionId, conversations: [conversation], nextCursor: conversation.id };
+  const mocked = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(result)));
+  const fields = { after: null, deviceId: 'A'.repeat(32), issuedAt: Date.now(), signature: 'A'.repeat(86) };
+  const load = (after = null) => fetchPendingInbox({ ...identity, fields: { ...fields, after } });
+  assert.deepEqual(await load(), { conversations: [conversation], nextCursor: conversation.id });
+  assert.equal(mocked.mock.calls[0].arguments[0], '/api/conversations/pending-inbox');
+  assert.deepEqual(JSON.parse(mocked.mock.calls[0].arguments[1].body), { sessionId, ...fields });
+  await assert.rejects(load(conversation.id), { code: 'INVALID_CONVERSATION_RESPONSE' });
+  result = { sessionId, conversations: [conversation, conversation], nextCursor: null };
+  await assert.rejects(load(), { code: 'INVALID_CONVERSATION_RESPONSE' });
+  result = { sessionId: 'wrong', conversations: [], nextCursor: null };
+  await assert.rejects(load(), { code: 'SESSION_CHANGED' });
 });

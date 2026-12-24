@@ -6,6 +6,7 @@ import { getEncryptedMessageModel } from '../models/EncryptedMessage.js';
 import { createEncryptedMessageService } from '../services/encryptedMessageService.js';
 import { getCryptoDeviceModel } from '../models/CryptoDevice.js';
 import { getSessionModel } from '../models/Session.js';
+import { createPendingInbox } from '../services/pendingInbox.js';
 import { createRealtimeInbox } from '../services/realtimeInbox.js';
 import { createRequireAuth, requireDevelopmentRead } from '../middleware/requireAuth.js';
 import { requireDevelopmentOrigin, requireJson } from '../middleware/authSecurity.js';
@@ -15,6 +16,7 @@ import {
   openDirectConversation,
   listDirectConversations,
   getConversationDevices,
+  resolveOwnedConversations,
   isAccountOrConversationId,
 } from '../services/conversationService.js';
 
@@ -162,6 +164,42 @@ export function createConversationRouter({
   });
 
   const streamLimit = limiter(60_000, 12);
+
+  router.get('/events', requireDevelopmentRead, auth, streamLimit, async (req, res) => {
+    if (req.query.sessionId !== req.auth.sessionId)
+      throw new ApiError(409, 'SESSION_CHANGED', 'Your authenticated session has changed.');
+    const { userId: accountId, sessionId, expiresAt, absoluteExpiresAt } = req.auth;
+    const accepted = realtime.subscribe({
+      accountId,
+      conversationId: null,
+      res,
+      expiresAt: Math.min(expiresAt.getTime(), absoluteExpiresAt.getTime()),
+      authorize: async () => {
+        await auth(req, res, () => {});
+        return req.auth.userId === accountId && req.auth.sessionId === sessionId;
+      },
+    });
+    if (!accepted) {
+      res.set('Retry-After', '15');
+      return sendApiError(res, 429, 'CONVERSATION_RATE_LIMITED', 'Too many live connections.');
+    }
+  });
+
+  const pendingInbox = createPendingInbox({
+    deviceModel,
+    messageModel,
+    resolveOwned: (args) => resolveOwnedConversations({ ...args, ...models }),
+  });
+  const pendingLimit = limiter(60_000, 30);
+  router.post('/pending-inbox', ...boundary, pendingLimit, async (req, res) => {
+    requireFields(req, ['sessionId', 'deviceId', 'issuedAt', 'after', 'signature']);
+    const page = await pendingInbox({
+      accountId: req.auth.userId,
+      sessionId: req.auth.sessionId,
+      body: req.body,
+    });
+    return res.json({ sessionId: req.auth.sessionId, ...page });
+  });
 
   router.get(
     '/:conversationId/events',

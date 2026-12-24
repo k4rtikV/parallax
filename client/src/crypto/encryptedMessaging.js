@@ -13,12 +13,15 @@ import {
   parseCiphertext,
   envelopeSignatureMessage,
   inboxSignatureMessage,
+  pendingInboxSignatureMessage,
 } from '@parallax/shared';
 import {
   sendEncryptedMessage,
   fetchEncryptedInbox,
   acknowledgeEncryptedInbox,
+  fetchPendingInbox,
 } from '../api/conversationApi.js';
+import { unreadCount, markDisplayedRead } from './unreadHistory.js';
 import { HISTORY_LIMIT } from './encryptedHistory.js';
 import { claimRetry, retryAfterFailure, retryState } from './deliveryRetry.js';
 
@@ -58,6 +61,7 @@ function visibleRows(rows) {
   return rows.map((row) => {
     const { id, messageId, direction, text, createdAt, status } = row;
     const visible = { id, messageId, direction, text, createdAt, status };
+    if (direction === 'in' && status === 'received' && row.unread === true) visible.unread = true;
     if (status === 'pending') {
       const { attempts, nextAt } = retryState(row);
       visible.autoAttempts = attempts;
@@ -93,6 +97,7 @@ export function createEncryptedMessaging({
   verifiedDirectory,
   prepareDevice,
   now = Date.now,
+  pendingLookup = fetchPendingInbox,
   transport = {
     send: sendEncryptedMessage,
     inbox: fetchEncryptedInbox,
@@ -305,6 +310,7 @@ export function createEncryptedMessaging({
   function completeReceived(row, text) {
     row.text = text;
     row.status = 'received';
+    row.unread = true;
     delete row.receiveAttempts;
   }
   async function flushReceived() {
@@ -442,6 +448,34 @@ export function createEncryptedMessaging({
     async cached(conversation) {
       assertConversation(conversation, identity);
       return visibleRows(await history.read(conversation.id));
+    },
+    async unreadCount(conversation) {
+      assertConversation(conversation, identity);
+      return unreadCount(await history.read(conversation.id));
+    },
+    markRead({ conversation, displayedIds, signal: externalSignal }) {
+      return run(async (signal) => {
+        assertConversation(conversation, identity);
+        const rows = await history.read(conversation.id);
+        signal.throwIfAborted();
+        if (markDisplayedRead(rows, displayedIds)) await history.write(conversation.id, rows);
+        return visibleRows(rows);
+      }, externalSignal);
+    },
+    pendingConversations({ after = null, signal: externalSignal }) {
+      return run(async (signal) => {
+        if (after !== null && !matches(ACCOUNT_ID, after)) throw new Error('Invalid inbox cursor.');
+        const issuedAt = now();
+        const deviceId = identity.deviceId;
+        const signature = await sign(pendingInboxSignatureMessage({
+          accountId: identity.accountId, deviceId, sessionId, issuedAt, after,
+        }));
+        signal.throwIfAborted();
+        return pendingLookup({
+          accountId: identity.accountId, sessionId, signal,
+          fields: { deviceId, issuedAt, after, signature },
+        });
+      }, externalSignal);
     },
     send({ conversation, text, signal: externalSignal }) {
       return run(async (signal) => {

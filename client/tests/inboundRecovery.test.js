@@ -330,17 +330,54 @@ test('durable received history survives reopening after failed acknowledgement',
     state.failAck = true;
     await assert.rejects(sync(make(first)), /lost ack/);
     assert.equal((await first.read(conversation.id))[0].status, 'received');
+    assert.equal(await make(first).unreadCount(conversation), 1);
     assert.equal(JSON.stringify([...map]).includes(text), false);
+    assert.equal(JSON.stringify([...map]).includes('unread'), false);
   } finally {
     first.close();
   }
   const reopened = await open();
   try {
     state.failAck = false;
-    await sync(make(reopened));
+    const messaging = make(reopened);
+    await sync(messaging);
     assert.equal(state.decrypts, 1);
     assert.equal(state.acks.length, 2);
+    assert.equal(await messaging.unreadCount(conversation), 1);
+    const [row] = await messaging.cached(conversation);
+    await messaging.markRead({ conversation, displayedIds: [row.id] });
+    assert.equal(await messaging.unreadCount(conversation), 0);
   } finally {
     reopened.close();
   }
+});
+
+test('a durable unread receipt survives reload and lost ACK, and redelivery cannot re-mark it unread', async () => {
+  const { state, make } = await fixture();
+  state.failAck = true;
+  await assert.rejects(sync(make()), /lost ack/);
+  const reopened = make();
+  assert.equal(await reopened.unreadCount(conversation), 1);
+  const [row] = await reopened.cached(conversation);
+  await reopened.markRead({ conversation, displayedIds: [row.id] });
+  assert.equal(await reopened.unreadCount(conversation), 0);
+  state.failAck = false;
+  await sync(reopened);
+  assert.equal(await make().unreadCount(conversation), 0);
+  assert.equal(state.decrypts, 1);
+});
+
+test('only displayed received rows can be marked read; failed persistence preserves unread', async () => {
+  const { state, make } = await fixture();
+  const messaging = make();
+  await sync(messaging);
+  const [row] = await messaging.cached(conversation);
+  await messaging.markRead({ conversation, displayedIds: ['unrelated'] });
+  assert.equal(await messaging.unreadCount(conversation), 1);
+  state.failWrite = () => true;
+  await assert.rejects(messaging.markRead({ conversation, displayedIds: [row.id] }), /history write failure/);
+  assert.equal(await messaging.unreadCount(conversation), 1);
+  state.failWrite = null;
+  await messaging.markRead({ conversation, displayedIds: [row.id] });
+  assert.equal(await messaging.unreadCount(conversation), 0);
 });

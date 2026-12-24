@@ -104,3 +104,19 @@ test('an established stream reconnects promptly, then backs off if reopening fai
   assert.equal(f.streams.length, 3);
   f.stop();
 });
+
+test('account-wide stream uses one endpoint without a conversation identifier', () => {
+  let url;
+  class Stream {
+    constructor(value) { url = value; }
+    addEventListener() {}
+    close() {}
+  }
+  const stop = openInboxEvents({
+    sessionId: 'session',
+    onReady() {}, onInbox() {}, onUnavailable() {},
+    EventSourceClass: Stream,
+  });
+  assert.equal(url, '/api/conversations/events?sessionId=session');
+  stop();
+});
