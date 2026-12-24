@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MESSAGE_MAX_CHARS, validText } from '@parallax/shared';
+import { openInboxEvents } from '../../crypto/inboxEvents.js';
+import { inboxDelay, inboxWakeDelay, FALLBACK_POLL_MS } from '../../crypto/inboxSchedule.js';
 import {
   deliveryDelay,
   MAX_AUTO_RETRIES,
@@ -9,6 +11,7 @@ import {
 export default function EncryptedConversation({
   conversation,
   lease,
+  sessionId,
   onSessionInvalidated,
   onSecurity,
 }) {
@@ -18,11 +21,13 @@ export default function EncryptedConversation({
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(true);
   const [online, setOnline] = useState(() => navigator.onLine !== false);
+  const [live, setLive] = useState(false);
   const [error, setError] = useState('');
   const [syncError, setSyncError] = useState('');
   const [warning, setWarning] = useState('');
   const lifecycle = useRef(null);
   const inFlight = useRef(false);
+  const wakeRef = useRef(null);
   const invalidated = useRef(onSessionInvalidated);
   const timeline = useRef(null);
   useEffect(() => {
@@ -38,27 +43,72 @@ export default function EncryptedConversation({
     lifecycle.current = controller;
     let timer;
     let syncFailures = 0;
+    let liveConnected = false;
+    let stopEvents;
+    let wakeRequested = false;
+    let blockedUntil = 0;
+    let lastStarted = 0;
+    let scheduledAt = Infinity;
 
     function schedule(delay) {
       clearTimeout(timer);
-      if (!controller.signal.aborted && navigator.onLine !== false)
-        timer = setTimeout(poll, delay);
+      scheduledAt = Infinity;
+      if (!controller.signal.aborted && navigator.onLine !== false) {
+        const wait = Math.max(delay, inboxWakeDelay({ lastStarted, blockedUntil }));
+        scheduledAt = Date.now() + wait;
+        timer = setTimeout(poll, wait);
+      }
+    }
+    function wake() {
+      if (controller.signal.aborted || navigator.onLine === false) return;
+      wakeRequested = true;
+      if (inFlight.current) return;
+      const delay = inboxWakeDelay({ lastStarted, blockedUntil });
+      if (Date.now() + delay < scheduledAt) schedule(delay);
+    }
+    wakeRef.current = wake;
+    function connectEvents() {
+      stopEvents?.();
+      liveConnected = false;
+      if (navigator.onLine === false) return;
+      stopEvents = openInboxEvents({
+        conversationId: conversation.id,
+        sessionId,
+        onReady: () => {
+          liveConnected = true;
+          setLive(true);
+          wake();
+        },
+        onInbox: wake,
+        onUnavailable: () => {
+          liveConnected = false;
+          setLive(false);
+          wake();
+        },
+      });
     }
     function connectionChanged() {
       const connected = navigator.onLine !== false;
       setOnline(connected);
+      setLive(false);
       clearTimeout(timer);
+      scheduledAt = Infinity;
+      connectEvents();
       if (connected) schedule(0);
     }
     async function poll() {
+      scheduledAt = Infinity;
       if (controller.signal.aborted) return;
       if (inFlight.current || lease.messages.busy()) {
-        schedule(4000);
+        schedule(FALLBACK_POLL_MS);
         return;
       }
       inFlight.current = true;
+      wakeRequested = false;
+      lastStarted = Date.now();
       setSyncing(true);
-      let nextDelay = 4000;
+      let nextDelay = FALLBACK_POLL_MS;
+      let latestRows = [];
       try {
         const cached = await lease.messages.cached(conversation);
         if (controller.signal.aborted) return;
@@ -66,6 +116,7 @@ export default function EncryptedConversation({
         if (navigator.onLine === false) return;
         const result = await lease.messages.sync({ conversation, signal: controller.signal });
         if (controller.signal.aborted) return;
+        latestRows = result.rows;
         setRows(result.rows);
         setVerified(result.verified);
         setWarning(result.warning);
@@ -86,6 +137,7 @@ export default function EncryptedConversation({
               expectedMessageId: pending.messageId,
             });
             if (controller.signal.aborted) return;
+            latestRows = recovered;
             setRows(recovered);
             if (!recovered.some((row) => row.status === 'pending')) setError('');
           } catch (error) {
@@ -95,13 +147,17 @@ export default function EncryptedConversation({
             setError(error.message || 'Unable to retry encrypted delivery.');
             // A transient failure before the durable retry claim must not cause
             // repeated identity/network checks at the normal polling interval.
-            if (transientDeliveryError(error))
+            if (transientDeliveryError(error)) {
               nextDelay = deliveryDelay(error, pending.autoAttempts ?? 0);
+              blockedUntil = Date.now() + nextDelay;
+            }
             const latest = await lease.messages.cached(conversation);
             if (controller.signal.aborted) return;
+            latestRows = latest;
             setRows(latest);
           }
         }
+        nextDelay = inboxDelay({ live: liveConnected && !result.more, rows: latestRows });
       } catch (error) {
         if (!controller.signal.aborted) {
           setVerified(0);
@@ -109,27 +165,31 @@ export default function EncryptedConversation({
             invalidated.current?.();
           setSyncError(error.message || 'Unable to check encrypted messages.');
           nextDelay = transientDeliveryError(error) ? deliveryDelay(error, syncFailures) : 15000;
+          blockedUntil = Date.now() + nextDelay;
           syncFailures = Math.min(syncFailures + 1, 2);
         }
       } finally {
         inFlight.current = false;
         if (!controller.signal.aborted) {
           setSyncing(false);
-          schedule(nextDelay);
+          schedule(wakeRequested ? 0 : nextDelay);
         }
       }
     }
     window.addEventListener('online', connectionChanged);
     window.addEventListener('offline', connectionChanged);
+    connectEvents();
     void poll();
     return () => {
       controller.abort();
+      stopEvents?.();
+      if (wakeRef.current === wake) wakeRef.current = null;
       clearTimeout(timer);
       window.removeEventListener('online', connectionChanged);
       window.removeEventListener('offline', connectionChanged);
       if (lifecycle.current === controller) lifecycle.current = null;
     };
-  }, [lease, conversation]);
+  }, [lease, conversation, sessionId]);
   useEffect(() => {
     if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight;
   }, [rows.length]);
@@ -181,7 +241,10 @@ export default function EncryptedConversation({
       }
     } finally {
       inFlight.current = false;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        wakeRef.current?.();
+      }
     }
   }
 
@@ -195,7 +258,8 @@ export default function EncryptedConversation({
               ? 'End-to-end encrypted · ' +
                 verified +
                 ' verified ' +
-                (verified === 1 ? 'device' : 'devices')
+                (verified === 1 ? 'device' : 'devices') +
+                (live ? ' · Live' : ' · Polling')
               : syncing
                 ? 'Checking verified devices…'
                 : syncError

@@ -46,6 +46,7 @@ async function startServer() {
         process.exit(1);
       }
     });
+    app.locals.closeRealtimeInbox?.();
   }
 
   process.on('SIGINT', shutdown);

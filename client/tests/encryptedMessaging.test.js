@@ -217,6 +217,20 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
+  async function events(accountId, expectedSession = sessionId, headers = {}) {
+    return fetch(
+      'http://127.0.0.1:' + server.address().port + '/api/conversations/' +
+        conversationId + '/events?sessionId=' + encodeURIComponent(expectedSession),
+      {
+        signal: AbortSignal.timeout(5000),
+        headers: {
+          Accept: 'text/event-stream',
+          ...(accountId ? { Cookie: SESSION_COOKIE_NAME + '=' + tokens.get(accountId) } : {}),
+          ...headers,
+        },
+      },
+    );
+  }
   async function http(action, accountId, body) {
     const res = await fetch(
       'http://127.0.0.1:' +
@@ -322,7 +336,35 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
     cb = conversation(aId);
   const first = 'hello from _actvt 👋';
   const second = 'response from _karticc';
+  let reader;
   try {
+    for (const [response, status] of [
+      [await events(null), 401],
+      [await events(cId), 404],
+      [await events(bId, 'wrong'), 409],
+      [await events(bId, sessionId, { Origin: 'https://untrusted.example' }), 403],
+      [await events(bId, sessionId, { 'Sec-Fetch-Site': 'cross-site' }), 403],
+    ]) {
+      assert.equal(response.status, status);
+      await response.body.cancel();
+    }
+    const live = await events(bId);
+    assert.equal(live.status, 200);
+    assert.match(live.headers.get('Content-Type'), /^text\/event-stream/);
+    reader = live.body.getReader();
+    let buffered = '';
+    async function frame() {
+      while (!buffered.includes('\n\n')) {
+        const chunk = await reader.read();
+        assert.equal(chunk.done, false);
+        buffered += new TextDecoder().decode(chunk.value);
+      }
+      const end = buffered.indexOf('\n\n');
+      const value = buffered.slice(0, end);
+      buffered = buffered.slice(end + 2);
+      return value;
+    }
+    assert.equal(await frame(), 'event: ready\ndata: {}');
     await assert.rejects(pa.messages.send({ conversation: ca, text: first }), /Verify at least/);
     await pa.verify({
       conversation: ca,
@@ -339,6 +381,9 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
       /simulated lost send/,
     );
     assert.equal(records.length, 1);
+    assert.equal(await frame(), 'event: inbox\ndata: {}');
+    await reader.cancel();
+    reader = undefined;
     assert.equal(records[0].targets.length, 1);
     assert.equal(records[0].targets[0].deviceId, b.device.deviceId);
     assert.deepEqual(claimed, [b.device.deviceId]);
@@ -427,6 +472,7 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
     );
     assert.equal(records.length, 2);
   } finally {
+    await reader?.cancel().catch(() => {});
     await pa.close();
     await pb.close();
     hA.close();

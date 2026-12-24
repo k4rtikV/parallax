@@ -6,6 +6,7 @@ import {
   SIGNATURE,
   MESSAGE_TYPE,
   MESSAGE_MAX_TARGETS,
+  INBOX_BATCH,
   exactFields,
   matches,
   validText,
@@ -620,7 +621,12 @@ export function createEncryptedMessaging({
           signal.throwIfAborted();
           await transport.ack({ ...requestFields(conversation, signal), fields });
         }
-        return { rows: visibleRows(rows), verified: devices.length, warning };
+        return {
+          rows: visibleRows(rows),
+          verified: devices.length,
+          warning,
+          more: messages.length === INBOX_BATCH && ack.size > 0,
+        };
       }, externalSignal);
     },
   };

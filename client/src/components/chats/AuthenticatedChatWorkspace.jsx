@@ -489,6 +489,7 @@ function AuthenticatedChatWorkspace({
             key={scope + ':' + selected.id}
             conversation={selected}
             lease={lease}
+            sessionId={sessionId}
             onSessionInvalidated={onSessionInvalidated}
             onSecurity={() => setShowSecurity(true)}
           />

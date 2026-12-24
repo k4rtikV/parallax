@@ -10,6 +10,7 @@ import { createAuthRouter } from './routes/authRoutes.js';
 
 import { createCryptoRouter } from './routes/cryptoRoutes.js';
 import { createConversationRouter } from './routes/conversationRoutes.js';
+import { createRealtimeInbox } from './services/realtimeInbox.js';
 
 import { apiErrorHandler, sendApiError } from './errors/ApiError.js';
 
@@ -115,7 +116,12 @@ export function createApp({
       }),
     );
 
-    app.use('/api/conversations', createConversationRouter({ userModel, databaseConnected }));
+    const realtime = createRealtimeInbox();
+    app.locals.closeRealtimeInbox = realtime.closeAll;
+    app.use(
+      '/api/conversations',
+      createConversationRouter({ userModel, databaseConnected, realtime }),
+    );
   }
 
   /* ======================================

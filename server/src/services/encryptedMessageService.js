@@ -38,7 +38,19 @@ function conflict() {
   );
 }
 
-export function createEncryptedMessageService(models) {
+export function createEncryptedMessageService(models, { onStored = () => {} } = {}) {
+  function signalStored(identity) {
+    // A notification failure cannot change the outcome of a durable send.
+    try {
+      onStored({
+        recipientAccountId: identity.recipientAccountId,
+        conversationId: identity.conversationId,
+      });
+    } catch {
+      // The receiver will recover through its normal inbox polling.
+    }
+  }
+
   async function context({ accountId, conversationId, deviceId }) {
     if (!matches(ACCOUNT_ID, conversationId) || !matches(DEVICE_ID, deviceId)) throw invalid();
     const directory = await getConversationDevices({ accountId, conversationId, ...models });
@@ -128,6 +140,7 @@ export function createEncryptedMessageService(models) {
     }
     try {
       const result = await models.messageModel.create({ ...identity, digest, targets: checked });
+      signalStored(identity);
       return { messageId, createdAt: result.createdAt };
     } catch (error) {
       if (error.code !== 11000) throw error;

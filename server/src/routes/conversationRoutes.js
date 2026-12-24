@@ -6,7 +6,8 @@ import { getEncryptedMessageModel } from '../models/EncryptedMessage.js';
 import { createEncryptedMessageService } from '../services/encryptedMessageService.js';
 import { getCryptoDeviceModel } from '../models/CryptoDevice.js';
 import { getSessionModel } from '../models/Session.js';
-import { createRequireAuth } from '../middleware/requireAuth.js';
+import { createRealtimeInbox } from '../services/realtimeInbox.js';
+import { createRequireAuth, requireDevelopmentRead } from '../middleware/requireAuth.js';
 import { requireDevelopmentOrigin, requireJson } from '../middleware/authSecurity.js';
 import { ApiError, sendApiError } from '../errors/ApiError.js';
 import { createConversationKeyClaimService } from '../services/conversationKeyClaim.js';
@@ -58,6 +59,7 @@ export function createConversationRouter({
   conversationModel = getConversationModel(userModel.db),
   deviceModel = getCryptoDeviceModel(userModel.db),
   messageModel = getEncryptedMessageModel(userModel.db),
+  realtime = createRealtimeInbox(),
 }) {
   const router = express.Router();
   const auth = createRequireAuth({
@@ -159,7 +161,55 @@ export function createConversationRouter({
     return res.json({ sessionId: req.auth.sessionId, ...(await keyClaims.claim(claimArgs(req))) });
   });
 
-  const messages = createEncryptedMessageService({ ...models, messageModel });
+  const streamLimit = limiter(60_000, 12);
+
+  router.get(
+    '/:conversationId/events',
+    requireDevelopmentRead,
+    auth,
+    streamLimit,
+    async (req, res) => {
+      const { conversationId } = req.params;
+      if (!isAccountOrConversationId(conversationId))
+        throw new ApiError(
+          400,
+          'INVALID_CONVERSATION_REQUEST',
+          'The conversation identifier is invalid.',
+        );
+      if (req.query.sessionId !== req.auth.sessionId)
+        throw new ApiError(409, 'SESSION_CHANGED', 'Your authenticated session has changed.');
+      const { userId: accountId, sessionId, expiresAt, absoluteExpiresAt } = req.auth;
+      const membership = await conversationModel
+        .findOne({
+          _id: conversationId,
+          $or: [{ participantA: accountId }, { participantB: accountId }],
+        })
+        .lean();
+      if (!membership)
+        throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'The requested conversation is unavailable.');
+
+      const accepted = realtime.subscribe({
+        accountId,
+        conversationId,
+        res,
+        expiresAt: Math.min(expiresAt.getTime(), absoluteExpiresAt.getTime()),
+        authorize: async () => {
+          // Reuse the live, non-renewing checks in the signed inbox boundary.
+          await auth(req, res, () => {});
+          return req.auth.userId === accountId && req.auth.sessionId === sessionId;
+        },
+      });
+      if (!accepted) {
+        res.set('Retry-After', '15');
+        return sendApiError(res, 429, 'CONVERSATION_RATE_LIMITED', 'Too many live connections.');
+      }
+    },
+  );
+
+  const messages = createEncryptedMessageService(
+    { ...models, messageModel },
+    { onStored: realtime.publish },
+  );
   const messageBoundary = [
     requireDevelopmentOrigin,
     auth,
