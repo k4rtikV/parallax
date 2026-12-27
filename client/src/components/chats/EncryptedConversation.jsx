@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { messageDayGroups } from '../../utils/chatDates.js';
 import { MESSAGE_MAX_CHARS, validText } from '@parallax/shared';
 import { waitForCryptoIdle } from '../../crypto/backgroundInbox.js';
 import { unreadCount, unreadIds } from '../../crypto/unreadHistory.js';
@@ -18,6 +19,17 @@ export default function EncryptedConversation({
   onSecurity,
 }) {
   const [rows, setRows] = useState([]);
+  const [calendarNow, setCalendarNow] = useState(() => new Date());
+  const dayGroups = useMemo(() => messageDayGroups(rows, calendarNow), [rows, calendarNow]);
+  useEffect(() => {
+    const update = () => setCalendarNow(new Date());
+    const timer = setInterval(update, 60000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
   const [verified, setVerified] = useState(0);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -112,7 +124,11 @@ export default function EncryptedConversation({
         if (document.visibilityState === 'visible' && displayedRef.current.length) {
           const displayedIds = displayedRef.current;
           displayedRef.current = [];
-          cached = await lease.messages.markRead({ conversation, displayedIds, signal: controller.signal });
+          cached = await lease.messages.markRead({
+            conversation,
+            displayedIds,
+            signal: controller.signal,
+          });
           if (controller.signal.aborted) return;
           setRows(cached);
           onUnread(conversation.id, unreadCount(cached));
@@ -259,6 +275,7 @@ export default function EncryptedConversation({
     } finally {
       releaseForeground();
       inFlight.current = false;
+      channel.notifyOutbox();
       if (!controller.signal.aborted) {
         setBusy(false);
         wakeRef.current?.();
@@ -303,29 +320,42 @@ export default function EncryptedConversation({
                 : 'Verify your contact’s device to start messaging.'}
           </p>
         )}
-        {rows.map((row) => (
-          <div className={'encrypted-message encrypted-message--' + row.direction} key={row.id}>
-            <div className="encrypted-message__bubble">
-              <p>
-                {row.status === 'failed' || row.status === 'receiving'
-                  ? 'Encrypted message unavailable'
-                  : row.text}
-              </p>
-              <span>
-                {new Date(row.createdAt).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-                {row.status === 'pending'
-                  ? ' · Pending'
-                  : row.status === 'sent'
-                    ? ' · Sent'
-                    : row.status === 'failed'
-                      ? ' · Unable to decrypt'
-                      : ''}
-              </span>
+        {dayGroups.map((group) => (
+          <Fragment key={group.key ?? 'unknown-date'}>
+            <div className="encrypted-conversation__day" role="separator" aria-label={group.label}>
+              {group.key ? (
+                <time dateTime={group.key}>{group.label}</time>
+              ) : (
+                <span>{group.label}</span>
+              )}
             </div>
-          </div>
+            {group.rows.map((row) => (
+              <div className={'encrypted-message encrypted-message--' + row.direction} key={row.id}>
+                <div className="encrypted-message__bubble">
+                  <p>
+                    {row.status === 'failed' || row.status === 'receiving'
+                      ? 'Encrypted message unavailable'
+                      : row.text}
+                  </p>
+                  <span>
+                    {Number.isFinite(Date.parse(row.createdAt))
+                      ? new Date(row.createdAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : 'Time unavailable'}
+                    {row.status === 'pending'
+                      ? ' · Pending'
+                      : row.status === 'sent'
+                        ? ' · Sent'
+                        : row.status === 'failed'
+                          ? ' · Unable to decrypt'
+                          : ''}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </Fragment>
         ))}
       </div>
       {(error || syncError || warning) && (

@@ -262,6 +262,7 @@ export function createEncryptedMessaging({
     delete row.targets;
     delete row.plannedTargets;
     delete row.deliveryRetry;
+    delete row.pendingPeer;
     await history.write(conversation.id, rows);
   }
   async function deliverWithRecovery(conversation, rows, row, signal) {
@@ -449,6 +450,36 @@ export function createEncryptedMessaging({
       assertConversation(conversation, identity);
       return visibleRows(await history.read(conversation.id));
     },
+    // Local-only bounded discovery. No server directory scans or plaintext index.
+    // A legacy row without a bound peer remains recoverable in its open chat.
+    async pendingOutbound({ after = null, signal }) {
+      signal.throwIfAborted();
+      const page = await history.listIds(after);
+      const pending = [];
+      let unavailable = false;
+      for (const id of page.ids) {
+        signal.throwIfAborted();
+        try {
+          const rows = await history.read(id);
+          const row = rows.find((item) => item.status === 'pending');
+          if (!row || retryState(row).nextAt === null || !row.pendingPeer) continue;
+          const conversation = { id, peer: row.pendingPeer };
+          assertConversation(conversation, identity);
+          if (!matches(MESSAGE_ID, row.messageId) || row.direction !== 'out')
+            throw new Error('Invalid local outbox record.');
+          pending.push({
+            conversation,
+            messageId: row.messageId,
+            retryAt: retryState(row).nextAt,
+          });
+        } catch {
+          // Keep other conversations progressing if one local history is damaged.
+          unavailable = true;
+        }
+      }
+      signal.throwIfAborted();
+      return { pending, nextCursor: page.nextCursor, unavailable };
+    },
     async unreadCount(conversation) {
       assertConversation(conversation, identity);
       return unreadCount(await history.read(conversation.id));
@@ -467,12 +498,20 @@ export function createEncryptedMessaging({
         if (after !== null && !matches(ACCOUNT_ID, after)) throw new Error('Invalid inbox cursor.');
         const issuedAt = now();
         const deviceId = identity.deviceId;
-        const signature = await sign(pendingInboxSignatureMessage({
-          accountId: identity.accountId, deviceId, sessionId, issuedAt, after,
-        }));
+        const signature = await sign(
+          pendingInboxSignatureMessage({
+            accountId: identity.accountId,
+            deviceId,
+            sessionId,
+            issuedAt,
+            after,
+          }),
+        );
         signal.throwIfAborted();
         return pendingLookup({
-          accountId: identity.accountId, sessionId, signal,
+          accountId: identity.accountId,
+          sessionId,
+          signal,
           fields: { deviceId, issuedAt, after, signature },
         });
       }, externalSignal);
@@ -500,6 +539,7 @@ export function createEncryptedMessaging({
           createdAt: new Date().toISOString(),
           status: 'pending',
           plannedTargets,
+          pendingPeer: { id: conversation.peer.id, username: conversation.peer.username },
           targets: [],
           deliveryRetry: { attempts: 0, nextAt: null },
         };
@@ -519,10 +559,14 @@ export function createEncryptedMessaging({
         const row = rows.find((x) => x.status === 'pending');
         if (!row) return visibleRows(rows);
         if (automatic && row.messageId !== expectedMessageId) return visibleRows(rows);
+        if (row.pendingPeer && row.pendingPeer.id !== conversation.peer.id)
+          throw new Error('The saved recipient identity does not match this conversation.');
         const claim = claimRetry(row, automatic, now());
         if (!claim) return visibleRows(rows);
         signal.throwIfAborted();
         row.deliveryRetry = claim;
+        // Migrate older pending rows only after opening their actual conversation.
+        row.pendingPeer = { id: conversation.peer.id, username: conversation.peer.username };
         await history.write(conversation.id, rows);
         await deliverWithRecovery(conversation, rows, row, signal);
         return visibleRows(rows);

@@ -9,6 +9,7 @@ export function createInboxSignal() {
   let live = false;
   let held = 0;
   const listeners = new Set();
+  const outboxListeners = new Set();
   return {
     live: () => live,
     subscribe(listener) {
@@ -19,6 +20,13 @@ export function createInboxSignal() {
     notify(connected = live) {
       live = connected;
       for (const listener of listeners) listener(live);
+    },
+    subscribeOutbox(listener) {
+      outboxListeners.add(listener);
+      return () => outboxListeners.delete(listener);
+    },
+    notifyOutbox() {
+      for (const listener of outboxListeners) listener();
     },
     hold() {
       held++;
@@ -122,7 +130,8 @@ export function startBackgroundInbox({
           // A failed ACK can still leave a durable, unread local receipt.
           if (!signal.aborted) {
             const count = await messages.unreadCount(conversation);
-            if (!signal.aborted) onUnread(conversation.id, count);
+            if (!signal.aborted && getForeground().activeId !== conversation.id)
+              onUnread(conversation.id, count);
           }
         }
       }

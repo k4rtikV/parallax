@@ -164,10 +164,10 @@ test('partial retry reuses committed envelopes and excludes new devices', async 
   assert.equal(rows[0].messageId, original.messageId);
   assert.equal(rows[0].status, 'sent');
   assert.deepEqual(state.sent[0].targets[0], original.targets[0]);
-  assert.deepEqual(state.encrypted.map((item) => item.recipientDeviceId), [
-    devices[0].deviceId,
-    devices[1].deviceId,
-  ]);
+  assert.deepEqual(
+    state.encrypted.map((item) => item.recipientDeviceId),
+    [devices[0].deviceId, devices[1].deviceId],
+  );
 });
 
 test('failed target write blocks delivery and retries only the missing envelope', async () => {
@@ -181,11 +181,10 @@ test('failed target write blocks delivery and retries only the missing envelope'
   await retry(make());
   assert.deepEqual(state.sent[0].targets[0], original.targets[0]);
   assert.equal(state.sent[0].messageId, original.messageId);
-  assert.deepEqual(state.encrypted.map((item) => item.recipientDeviceId), [
-    devices[0].deviceId,
-    devices[1].deviceId,
-    devices[1].deviceId,
-  ]);
+  assert.deepEqual(
+    state.encrypted.map((item) => item.recipientDeviceId),
+    [devices[0].deviceId, devices[1].deviceId, devices[1].deviceId],
+  );
 });
 
 test('cancellation after encryption checkpoints the envelope before stopping', async () => {
@@ -286,7 +285,8 @@ test('a partially prepared message survives reopening real encrypted history', a
     put: async (id, value) => map.set(id, structuredClone(value)),
     close() {},
   };
-  const open = () => openEncryptedHistory({ identity, passphrase: 'test-only passphrase', backend });
+  const open = () =>
+    openEncryptedHistory({ identity, passphrase: 'test-only passphrase', backend });
   const first = await open();
   let original;
   try {
@@ -467,4 +467,119 @@ test('cancelled automatic attempt does not leave a new scheduled retry', async (
   assert.equal((await make().cached(conversation))[0].retryAt, null);
   assert.equal(state.sent.length, 0);
   assert.equal(state.rows[0].targets.length, 2);
+});
+
+test('local encrypted outbox discovery survives reopening and reuses the original message', async () => {
+  const { state, make } = fixture();
+  const data = new Map([['salt', Buffer.alloc(32, 7).toString('base64')]]);
+  const backend = {
+    get: async (id) => data.get(id),
+    put: async (id, value) => data.set(id, structuredClone(value)),
+    listIds: async (after, limit) =>
+      [...data.keys()]
+        .filter((id) => id !== 'salt' && (after === null || id > after))
+        .sort()
+        .slice(0, limit),
+    close() {},
+  };
+  const open = () =>
+    openEncryptedHistory({ identity, passphrase: 'test-only passphrase', backend });
+  let history = await open();
+  try {
+    state.loseResponse = true;
+    state.sendError = Object.assign(Error('offline'), { status: 0, code: 'NETWORK_ERROR' });
+    await assert.rejects(send(make(history)), /offline/);
+    const original = (await history.read(conversation.id))[0];
+    assert.deepEqual(original.pendingPeer, conversation.peer);
+    assert.equal(JSON.stringify([...data.values()]).includes(conversation.peer.username), false);
+    assert.equal(JSON.stringify([...data.values()]).includes(text), false);
+    history.close();
+    history = await open();
+    const page = await make(history).pendingOutbound({ signal: new AbortController().signal });
+    assert.deepEqual(page.pending, [
+      {
+        conversation,
+        messageId: original.messageId,
+        retryAt: state.now + 5000,
+      },
+    ]);
+    assert.equal(page.nextCursor, null);
+    state.now += 5000;
+    state.loseResponse = false;
+    const rows = await make(history).retry({
+      conversation: page.pending[0].conversation,
+      expectedMessageId: page.pending[0].messageId,
+      automatic: true,
+    });
+    assert.equal(rows[0].status, 'sent');
+    assert.equal(state.encrypted.length, 2);
+    assert.deepEqual(state.sent[0], state.sent[1]);
+    assert.deepEqual(
+      (await make(history).pendingOutbound({ signal: new AbortController().signal })).pending,
+      [],
+    );
+    assert.equal(Object.hasOwn((await history.read(conversation.id))[0], 'pendingPeer'), false);
+  } finally {
+    history.close();
+  }
+});
+
+test('local outbox scans bounded pages and skips legacy or exhausted rows safely', async () => {
+  const ids = Array.from({ length: 18 }, (_, i) => (i + 1).toString(16).padStart(24, '0'));
+  const data = new Map([['salt', Buffer.alloc(32, 9).toString('base64')]]);
+  const backend = {
+    get: async (id) => data.get(id),
+    put: async (id, value) => data.set(id, structuredClone(value)),
+    listIds: async (after, limit) =>
+      [...data.keys()]
+        .filter((id) => id !== 'salt' && (after === null || id > after))
+        .sort()
+        .slice(0, limit),
+    close() {},
+  };
+  const history = await openEncryptedHistory({
+    identity,
+    passphrase: 'test-only passphrase',
+    backend,
+  });
+  const signal = new AbortController().signal;
+  const { make } = fixture();
+  const pending = {
+    status: 'pending',
+    direction: 'out',
+    messageId: crypto.randomUUID(),
+    pendingPeer: conversation.peer,
+    deliveryRetry: { attempts: 0, nextAt: 10000 },
+  };
+  try {
+    for (const id of ids) await history.write(id, []);
+    await history.write(ids[0], [{ ...pending, pendingPeer: undefined }]);
+    await history.write(ids[1], [{ ...pending, deliveryRetry: { attempts: 3, nextAt: null } }]);
+    await history.write(ids[16], [pending]);
+    data.set(ids[2], { version: 1, iv: 'broken', data: 'broken' });
+    const first = await make(history).pendingOutbound({ signal });
+    assert.deepEqual(first.pending, []);
+    assert.equal(first.nextCursor, ids[15]);
+    assert.equal(first.unavailable, true);
+    const second = await make(history).pendingOutbound({ after: first.nextCursor, signal });
+    assert.equal(second.pending[0].conversation.id, ids[16]);
+    assert.equal(second.nextCursor, null);
+  } finally {
+    history.close();
+  }
+});
+
+test('a pending message cannot be redirected to another peer in the same conversation', async () => {
+  const { state, make } = fixture();
+  state.loseResponse = true;
+  await assert.rejects(send(make()), /lost response/);
+  state.loseResponse = false;
+  await assert.rejects(
+    make().retry({
+      conversation: { ...conversation, peer: { id: 'd'.repeat(24), username: '_other' } },
+    }),
+    /recipient identity does not match/,
+  );
+  assert.equal(state.sent.length, 1);
+  assert.equal(state.rows[0].status, 'pending');
 });

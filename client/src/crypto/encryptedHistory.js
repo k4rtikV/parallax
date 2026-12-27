@@ -1,6 +1,7 @@
 import { ACCOUNT_ID, DEVICE_ID, matches } from '@parallax/shared';
 
 export const HISTORY_LIMIT = 500;
+export const HISTORY_SCAN_BATCH = 16;
 const DOMAIN = 'parallax:encrypted-history:v1';
 const encode = (value) => new TextEncoder().encode(value);
 const decode = (value) => new TextDecoder('utf-8', { fatal: true }).decode(value);
@@ -37,6 +38,17 @@ async function openBackend(identity) {
   return {
     async get(key) {
       return waitRequest(db.transaction('encrypted').objectStore('encrypted').get(key));
+    },
+    async listIds(after, limit) {
+      if (after === 'ffffffffffffffffffffffff') return [];
+      const range = IDBKeyRange.bound(
+        after ?? '000000000000000000000000',
+        'ffffffffffffffffffffffff',
+        after !== null,
+      );
+      return waitRequest(
+        db.transaction('encrypted').objectStore('encrypted').getAllKeys(range, limit),
+      );
     },
     async put(key, value) {
       const tx = db.transaction('encrypted', 'readwrite', { durability: 'strict' });
@@ -89,6 +101,25 @@ export async function openEncryptedHistory({ identity, passphrase, backend }) {
       if (closed || !key) throw new Error('Encryption is locked.');
     }
     return {
+      async listIds(after = null) {
+        assertOpen();
+        if (after !== null && !matches(ACCOUNT_ID, after))
+          throw new Error('Invalid local history cursor.');
+        const keys = await storage.listIds(after, HISTORY_SCAN_BATCH + 1);
+        assertOpen();
+        if (
+          !Array.isArray(keys) ||
+          keys.length > HISTORY_SCAN_BATCH + 1 ||
+          keys.some(
+            (id, i) =>
+              !matches(ACCOUNT_ID, id) ||
+              ((i > 0 || after !== null) && id <= (i > 0 ? keys[i - 1] : after)),
+          )
+        )
+          throw new Error('Invalid local history directory.');
+        const ids = keys.slice(0, HISTORY_SCAN_BATCH);
+        return { ids, nextCursor: keys.length > HISTORY_SCAN_BATCH ? ids.at(-1) : null };
+      },
       async read(id) {
         assertOpen();
         const context = aad(id);

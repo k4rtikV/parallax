@@ -6,6 +6,7 @@ import CryptoStorePanel from '../crypto/CryptoStorePanel.jsx';
 import EncryptedConversation from './EncryptedConversation.jsx';
 import { openInboxEvents } from '../../crypto/inboxEvents.js';
 import { createInboxSignal, startBackgroundInbox } from '../../crypto/backgroundInbox.js';
+import { startBackgroundOutbox } from '../../crypto/backgroundOutbox.js';
 
 import './AuthenticatedChatWorkspace.css';
 
@@ -23,11 +24,22 @@ function Avatar({ username }) {
   );
 }
 
-const EMPTY_NOTIFICATIONS = Object.freeze({ counts: {}, conversations: {}, error: '' });
+const EMPTY_NOTIFICATIONS = Object.freeze({
+  counts: {},
+  conversations: {},
+  error: '',
+  outboxError: '',
+});
 
 function ConversationDirectory({
-  account, sessionId, selectedId, onSelect, onSessionInvalidated,
-  lease, notifications, onUnread,
+  account,
+  sessionId,
+  selectedId,
+  onSelect,
+  onSessionInvalidated,
+  lease,
+  notifications,
+  onUnread,
 }) {
   const [conversations, setConversations] = useState([]);
   const [cursor, setCursor] = useState(null);
@@ -113,7 +125,9 @@ function ConversationDirectory({
       }
     }
     void restoreUnread();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [conversations, lease, onUnread]);
 
   async function open(user, signal) {
@@ -165,6 +179,11 @@ function ConversationDirectory({
             {notifications.error}
           </p>
         )}
+        {!!notifications.outboxError && (
+          <p className="direct-conversation-status" role="status">
+            {notifications.outboxError}
+          </p>
+        )}
         {!error && visibleConversations.length === 0 && (
           <div className="conversation-list__empty" role="status">
             <strong>{busy ? 'Loading conversations…' : 'No conversations yet'}</strong>
@@ -193,7 +212,10 @@ function ConversationDirectory({
             </span>
             {lease && notifications.counts[conversation.id] > 0 && (
               <span className="conversation-item__meta">
-                <span className="conversation-item__unread" aria-label={notifications.counts[conversation.id] + ' unread messages'}>
+                <span
+                  className="conversation-item__unread"
+                  aria-label={notifications.counts[conversation.id] + ' unread messages'}
+                >
                   {notifications.counts[conversation.id]}
                 </span>
               </span>
@@ -485,21 +507,28 @@ function AuthenticatedChatWorkspace({
       paused: Boolean(active && selected && showSecurity),
     };
     invalidated.current = onSessionInvalidated;
-  }, [lease, active, selected, showChat, showSecurity, onSessionInvalidated]);
+    channel.notifyOutbox();
+  }, [lease, active, selected, showChat, showSecurity, onSessionInvalidated, channel]);
 
-  const onUnread = useCallback((id, count, restoreOnly = false) => {
-    if (!lease || latestLease.current !== lease) return;
-    setNotificationState((previous) => {
-      const state = previous?.lease === lease ? previous : { ...EMPTY_NOTIFICATIONS, lease };
-      if (Object.hasOwn(state.counts, id) && (restoreOnly || state.counts[id] === count)) return state;
-      return { ...state, counts: { ...state.counts, [id]: count } };
-    });
-  }, [lease]);
+  const onUnread = useCallback(
+    (id, count, restoreOnly = false) => {
+      if (!lease || latestLease.current !== lease) return;
+      setNotificationState((previous) => {
+        const state = previous?.lease === lease ? previous : { ...EMPTY_NOTIFICATIONS, lease };
+        if (Object.hasOwn(state.counts, id) && (restoreOnly || state.counts[id] === count))
+          return state;
+        return { ...state, counts: { ...state.counts, [id]: count } };
+      });
+    },
+    [lease],
+  );
 
   useEffect(() => {
     if (!lease?.messages) return;
     let stopped = false;
     let stopEvents;
+    const getForeground = () =>
+      latestLease.current === lease ? foreground.current : { activeId: null, paused: true };
     function update(mutator) {
       if (stopped || latestLease.current !== lease) return;
       setNotificationState((previous) => {
@@ -510,25 +539,42 @@ function AuthenticatedChatWorkspace({
     const background = startBackgroundInbox({
       messages: lease.messages,
       channel,
-      getForeground: () => foreground.current,
-      onFound: (page) => update((state) => {
-        const conversations = { ...state.conversations };
-        let changed = false;
-        for (const item of page) {
-          const old = conversations[item.id];
-          if (!old || old.peer.username !== item.peer.username) {
-            conversations[item.id] = item;
-            changed = true;
+      getForeground,
+      onFound: (page) =>
+        update((state) => {
+          const conversations = { ...state.conversations };
+          let changed = false;
+          for (const item of page) {
+            const old = conversations[item.id];
+            if (!old || old.peer.username !== item.peer.username) {
+              conversations[item.id] = item;
+              changed = true;
+            }
           }
-        }
-        return changed ? { ...state, conversations } : state;
-      }),
+          return changed ? { ...state, conversations } : state;
+        }),
       onUnread,
       onError: (error) => {
         if (stopped) return;
         if (error) handleAuthError(error, invalidated.current);
         const message = error ? 'Background synchronization will retry.' : '';
-        update((state) => state.error === message ? state : { ...state, error: message });
+        update((state) => (state.error === message ? state : { ...state, error: message }));
+      },
+    });
+    const outbox = startBackgroundOutbox({
+      messages: lease.messages,
+      channel,
+      getForeground,
+      onScanError: (unavailable) => {
+        const message = unavailable ? 'Some local pending messages could not be checked.' : '';
+        update((state) =>
+          state.outboxError === message ? state : { ...state, outboxError: message },
+        );
+      },
+      onError: (error) => {
+        if (!stopped && latestLease.current === lease) handleAuthError(error, invalidated.current);
+        // Pending delivery status remains in its encrypted conversation; never
+        // expose message content or recipient information in a global error.
       },
     });
     function connect() {
@@ -542,6 +588,7 @@ function AuthenticatedChatWorkspace({
         onUnavailable: () => channel.notify(false),
       });
       background.wake();
+      outbox.wake();
     }
     window.addEventListener('online', connect);
     window.addEventListener('offline', connect);
@@ -550,6 +597,7 @@ function AuthenticatedChatWorkspace({
       stopped = true;
       stopEvents?.();
       background.stop();
+      outbox.stop();
       window.removeEventListener('online', connect);
       window.removeEventListener('offline', connect);
     };

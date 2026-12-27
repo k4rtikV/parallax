@@ -251,3 +251,25 @@
     max-width: 90%;
   }
 }
+
+.encrypted-conversation__day {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 8px 0;
+  color: var(--shell-text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.encrypted-conversation__day::before,
+.encrypted-conversation__day::after {
+  content: '';
+  flex: 1;
+  max-width: 80px;
+  height: 1px;
+  background: var(--shell-border);
+}
