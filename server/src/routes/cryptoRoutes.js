@@ -22,6 +22,8 @@ import {
 } from '../services/cryptoDeviceService.js';
 
 import { createCryptoMaintenanceRouter } from './cryptoMaintenanceRoutes.js';
+import { createDeviceTrustRouter } from './deviceTrustRoutes.js';
+import { assertLegacyRetirementAllowed } from '../services/deviceTrustService.js';
 
 import { ApiError, sendApiError } from '../errors/ApiError.js';
 
@@ -221,6 +223,8 @@ export function createCryptoRouter({
         throw new ApiError(409, 'SESSION_CHANGED', 'Your authenticated session has changed.');
       }
 
+      await assertLegacyRetirementAllowed({ accountId: req.auth.userId, userModel });
+
       const retiredId = await retireCryptoDevice({
         userId: req.auth.userId,
         deviceId,
@@ -233,6 +237,8 @@ export function createCryptoRouter({
   /* ======================================
      DEVICE-AUTHENTICATED MAINTENANCE
      ====================================== */
+
+  router.use(createDeviceTrustRouter({ requireAuth, userModel, deviceModel }));
 
   router.use(
     createCryptoMaintenanceRouter({

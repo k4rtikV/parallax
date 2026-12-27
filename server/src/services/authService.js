@@ -9,6 +9,7 @@ import { hashPassword, verifyPassword } from '../security/passwordService.js';
 import { consumeAccountLoginAttempt } from './throttleService.js';
 
 import { ApiError } from '../errors/ApiError.js';
+import { initialDeviceTrust } from '../security/deviceTrustPolicy.js';
 
 /*
  * A valid Argon2id hash generated specifically
@@ -96,6 +97,7 @@ export async function registerAccount(
       username,
 
       passwordHash,
+      deviceTrust: initialDeviceTrust(),
     });
 
     return toPublicUser(user);

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 import { usernameSchema } from '@parallax/shared';
+import { validDeviceTrust } from '../security/deviceTrustPolicy.js';
 
 import {
   canonicalizeUsername,
@@ -37,6 +38,7 @@ function normalizeUsernameField(value) {
 
 function removePrivateFields(_document, result) {
   delete result.passwordHash;
+  delete result.deviceTrust;
   delete result.__v;
 
   return result;
@@ -80,6 +82,13 @@ const userSchema = new mongoose.Schema(
 
         message: 'Invalid password hash format.',
       },
+    },
+
+    // Explicitly initialized only for accounts created through the new signup flow.
+    deviceTrust: {
+      type: mongoose.Schema.Types.Mixed,
+      select: false,
+      validate: { validator: validDeviceTrust, message: 'Invalid device trust ledger.' },
     },
 
     status: {

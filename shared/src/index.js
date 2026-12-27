@@ -9,3 +9,5 @@ export {
 } from './validation/auth.js';
 
 export * from './messageProtocol.js';
+
+export * from './deviceTrustProtocol.js';
