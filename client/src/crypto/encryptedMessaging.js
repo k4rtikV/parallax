@@ -14,6 +14,7 @@ import {
   envelopeSignatureMessage,
   inboxSignatureMessage,
   pendingInboxSignatureMessage,
+  inboxEventsSignatureMessage,
 } from '@parallax/shared';
 import {
   sendEncryptedMessage,
@@ -491,6 +492,25 @@ export function createEncryptedMessaging({
         signal.throwIfAborted();
         if (markDisplayedRead(rows, displayedIds)) await history.write(conversation.id, rows);
         return visibleRows(rows);
+      }, externalSignal);
+    },
+    eventProof({ conversationId = null, signal: externalSignal }) {
+      return run(async (signal) => {
+        if (conversationId !== null && !matches(ACCOUNT_ID, conversationId))
+          throw new Error('Invalid stream scope.');
+        const deviceId = identity.deviceId;
+        const issuedAt = now();
+        const signature = await sign(
+          inboxEventsSignatureMessage({
+            accountId: identity.accountId,
+            deviceId,
+            sessionId,
+            conversationId,
+            issuedAt,
+          }),
+        );
+        signal.throwIfAborted();
+        return { deviceId, issuedAt, signature };
       }, externalSignal);
     },
     pendingConversations({ after = null, signal: externalSignal }) {

@@ -1,6 +1,7 @@
 import { USER_STATUS } from '../models/User.js';
 import { CRYPTO_DEVICE_LIMIT } from '../models/CryptoDevice.js';
 import { ApiError } from '../errors/ApiError.js';
+import { authorizedIds } from './deviceAuthorization.js';
 import { validateDeviceIdentity } from '../security/matrixKeyValidation.js';
 
 export const CONVERSATION_PAGE_SIZE = 50;
@@ -127,6 +128,7 @@ export async function getConversationDevices({
   userModel,
   conversationModel,
   deviceModel,
+  authorization,
 }) {
   const conversation = await conversationModel
     .findOne({ _id: conversationId, ...ownedBy(accountId) })
@@ -136,12 +138,15 @@ export async function getConversationDevices({
   const peerId = peerIdOf(conversation, accountId);
   const peer = await userModel
     .findOne({ _id: peerId, status: USER_STATUS.ACTIVE })
-    .select('_id username')
+    .select(authorization?.enabled ? '_id username +deviceTrust' : '_id username')
     .lean();
   if (!peer) throw unavailablePeer();
 
+  const allowed = authorization?.enabled ? authorizedIds(peer.deviceTrust) : null;
+  if (allowed?.length === 0)
+    return { conversation: toConversation(conversation, accountId, peer), devices: [] };
   const records = await deviceModel
-    .find({ userId: peerId, status: 'pending' })
+    .find({ userId: peerId, status: 'pending', ...(allowed ? { deviceId: { $in: allowed } } : {}) })
     .select('deviceId matrixUserId signingKey agreementKey status +deviceKeys')
     .sort({ deviceId: 1 })
     .limit(CRYPTO_DEVICE_LIMIT + 1)
@@ -153,32 +158,34 @@ export async function getConversationDevices({
       'The device directory could not be validated.',
     );
 
-  const devices = records.map((record) => {
-    try {
-      if (record.status !== 'pending' || typeof record.deviceKeys !== 'string')
-        throw new Error('Invalid device record');
-      const deviceKeys = JSON.parse(record.deviceKeys);
-      const checked = validateDeviceIdentity({
-        accountId: peerId,
-        deviceId: record.deviceId,
-        deviceKeys,
-      });
-      if (
-        checked.matrixUserId !== record.matrixUserId ||
-        checked.signingKey !== record.signingKey ||
-        checked.agreementKey !== record.agreementKey
-      ) {
-        throw new Error('Device key mismatch');
+  const devices = records
+    .filter((record) => !allowed || allowed.includes(record.deviceId))
+    .map((record) => {
+      try {
+        if (record.status !== 'pending' || typeof record.deviceKeys !== 'string')
+          throw new Error('Invalid device record');
+        const deviceKeys = JSON.parse(record.deviceKeys);
+        const checked = validateDeviceIdentity({
+          accountId: peerId,
+          deviceId: record.deviceId,
+          deviceKeys,
+        });
+        if (
+          checked.matrixUserId !== record.matrixUserId ||
+          checked.signingKey !== record.signingKey ||
+          checked.agreementKey !== record.agreementKey
+        ) {
+          throw new Error('Device key mismatch');
+        }
+        return deviceKeys;
+      } catch {
+        throw new ApiError(
+          500,
+          'INVALID_DEVICE_DIRECTORY',
+          'The device directory could not be validated.',
+        );
       }
-      return deviceKeys;
-    } catch {
-      throw new ApiError(
-        500,
-        'INVALID_DEVICE_DIRECTORY',
-        'The device directory could not be validated.',
-      );
-    }
-  });
+    });
 
   if (new Set(devices.map((device) => device.device_id)).size !== devices.length) {
     throw new ApiError(

@@ -37,24 +37,23 @@ function changed() {
   );
 }
 
-export async function readDeviceTrust({ accountId, userModel }) {
-  const user = await userModel
-    .findOne({ _id: accountId, status: 'active' })
-    .select('+deviceTrust')
-    .lean();
+export async function readDeviceTrust({ accountId, userModel, session }) {
+  const query = userModel.findOne({ _id: accountId, status: 'active' }).select('+deviceTrust');
+  if (session) query.session(session);
+  const user = await query.lean();
   if (!user) throw new ApiError(401, 'AUTHENTICATION_REQUIRED', 'Please sign in to continue.');
   return checkDeviceTrust(user.deviceTrust);
 }
 
-// Until the signed retirement flow is delivered, do not allow the older
-// password-only route to race a trust update or retire an authorization root.
-// Pre-P4.6 accounts are unaffected; offline migration is deliberately deferred.
+// The password-only route is legacy-only. Every account with a trust ledger
+// must use signed retirement, so retirement cannot bypass the ledger CAS.
+// Offline migration is deliberately deferred.
 export async function assertLegacyRetirementAllowed(args) {
   if ((await readDeviceTrust(args)) !== null)
     throw new ApiError(
       409,
       'CRYPTO_TRUST_RETIREMENT_REQUIRED',
-      'Use the account-device retirement flow when it becomes available.',
+      'Retire this device from another authorized encryption device.',
     );
 }
 
@@ -110,7 +109,7 @@ function nextTrust(ledger, action, actor, target) {
     )
       throw forbidden();
     result.requested.push(actor.deviceId);
-  } else {
+  } else if (action === 'approve') {
     if (
       ledger.rootDeviceId === null ||
       actor.deviceId === target.deviceId ||
@@ -121,35 +120,64 @@ function nextTrust(ledger, action, actor, target) {
       throw forbidden();
     result.requested = result.requested.filter((id) => id !== target.deviceId);
     result.authorized.push(target.deviceId);
+  } else if (action === 'retire') {
+    // Require another already authorized, active device. The signer survives
+    // retirement; a last-authorized-device or self-retirement is impossible.
+    if (
+      ledger.rootDeviceId === null ||
+      actor.deviceId === target.deviceId ||
+      !ledger.authorized.includes(actor.deviceId)
+    )
+      throw forbidden();
+    result.authorized = result.authorized.filter((id) => id !== target.deviceId);
+    result.requested = result.requested.filter((id) => id !== target.deviceId);
+    if (result.authorized.length === 0) throw forbidden();
+    // The root is a current ledger anchor, not an elevated privilege.
+    // Never reopen bootstrap or grant an unapproved device a root.
+    if (ledger.rootDeviceId === target.deviceId) result.rootDeviceId = actor.deviceId;
+  } else {
+    throw invalid();
   }
   if (!validDeviceTrust(result)) throw changed();
   return result;
 }
 
-export function createDeviceTrustService({ userModel, deviceModel, now = Date.now, limit }) {
+export function createDeviceTrustService({
+  userModel,
+  deviceModel,
+  now = Date.now,
+  limit,
+  // Atlas replica-set transaction: no standalone or two-write fallback.
+  runRetirementTransaction = (work) =>
+    userModel.db.transaction(work, {
+      readConcern: { level: 'snapshot' },
+      writeConcern: { w: 'majority' },
+    }),
+}) {
   const proofs = createDeviceProofStore({ now, limit, buildMessage: deviceTrustSignatureMessage });
-  async function loadDevice(accountId, deviceId) {
-    const record = await deviceModel
+  async function loadDevice(accountId, deviceId, session) {
+    const query = deviceModel
       .findOne({ userId: accountId, deviceId, status: 'pending' })
-      .select('deviceId slot signingKey agreementKey')
-      .lean();
+      .select('deviceId slot signingKey agreementKey');
+    if (session) query.session(session);
+    const record = await query.lean();
     if (!record) throw forbidden();
     return record;
   }
-  async function context({ accountId, sessionId, body }) {
+  async function context({ accountId, sessionId, body }, session) {
     validateAction(body);
-    const ledger = await readDeviceTrust({ accountId, userModel });
+    const ledger = await readDeviceTrust({ accountId, userModel, session });
     if (ledger === null)
       throw new ApiError(
         409,
         'CRYPTO_TRUST_MIGRATION_REQUIRED',
         'This account requires explicit device authorization migration.',
       );
-    const actor = await loadDevice(accountId, body.deviceId);
+    const actor = await loadDevice(accountId, body.deviceId, session);
     const target =
       actor.deviceId === body.targetDeviceId
         ? actor
-        : await loadDevice(accountId, body.targetDeviceId);
+        : await loadDevice(accountId, body.targetDeviceId, session);
     if (trustFingerprint(accountId, target) !== body.fingerprint)
       throw new ApiError(
         409,
@@ -164,8 +192,24 @@ export function createDeviceTrustService({ userModel, deviceModel, now = Date.no
       targetDeviceId: target.deviceId,
       fingerprint: body.fingerprint,
     });
-    return { ledger, actor, scope, binding, next };
+    return { ledger, actor, target, scope, binding, next };
   }
+  async function writeLedger({ ledger, scope, next }, session) {
+    // Every action competes on the same signed ledger revision.
+    const result = await userModel.updateOne(
+      {
+        _id: scope.accountId,
+        status: 'active',
+        'deviceTrust.version': 1,
+        'deviceTrust.revision': ledger.revision,
+      },
+      { $set: { deviceTrust: next } },
+      { runValidators: true, ...(session ? { session } : {}) },
+    );
+    if (result.acknowledged !== true || result.matchedCount !== 1 || result.modifiedCount !== 1)
+      throw changed();
+  }
+
   return {
     async state({ accountId }) {
       return publicDeviceTrust(await readDeviceTrust({ accountId, userModel }));
@@ -192,20 +236,40 @@ export function createDeviceTrustService({ userModel, deviceModel, now = Date.no
         signingKey: actor.signingKey,
       });
       if (proof.expectedFallbackId !== binding) throw changed();
-      // Every mutation uses the exact revision that was signed. No read/modify/
-      // write race can approve two devices from the same snapshot.
-      const result = await userModel.updateOne(
-        {
-          _id: scope.accountId,
-          status: 'active',
-          'deviceTrust.version': 1,
-          'deviceTrust.revision': ledger.revision,
-        },
-        { $set: { deviceTrust: next } },
-        { runValidators: true },
-      );
-      if (result.acknowledged !== true || result.matchedCount !== 1 || result.modifiedCount !== 1)
-        throw changed();
+      if (args.body.action === 'retire') {
+        // Consume the proof once, outside the transaction callback. MongoDB
+        // can retry that callback after a write conflict; each retry must
+        // reproduce the already signed revision, actor and target binding.
+        return runRetirementTransaction(async (session) => {
+          const fresh = await context(args, session);
+          if (
+            fresh.binding !== binding ||
+            fresh.actor.signingKey !== actor.signingKey ||
+            fresh.actor.agreementKey !== actor.agreementKey
+          )
+            throw changed();
+          await writeLedger(fresh, session);
+          const retired = await deviceModel.updateOne(
+            {
+              userId: scope.accountId,
+              deviceId: fresh.target.deviceId,
+              status: 'pending',
+              signingKey: fresh.target.signingKey,
+              agreementKey: fresh.target.agreementKey,
+            },
+            { $set: { status: 'retired', retiredAt: new Date(now()) } },
+            { session, runValidators: true },
+          );
+          if (
+            retired.acknowledged !== true ||
+            retired.matchedCount !== 1 ||
+            retired.modifiedCount !== 1
+          )
+            throw changed();
+          return publicDeviceTrust(fresh.next);
+        });
+      }
+      await writeLedger({ ledger, scope, next });
       return publicDeviceTrust(next);
     },
   };

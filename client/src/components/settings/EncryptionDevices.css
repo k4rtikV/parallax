@@ -1,0 +1,132 @@
+.encryption-devices {
+  display: grid;
+  gap: 16px;
+  color: var(--shell-text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  min-width: 0;
+}
+.encryption-devices p,
+.encryption-devices h3 {
+  margin: 0;
+}
+.encryption-devices h3 {
+  color: var(--shell-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.encryption-devices button {
+  padding: 8px 11px;
+  border: 1px solid var(--shell-primary-border, var(--shell-border));
+  border-radius: 6px;
+  background: var(--shell-background);
+  color: var(--shell-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.encryption-devices button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.encryption-devices__toolbar,
+.encryption-devices__row-header,
+.encryption-devices__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.encryption-devices__local,
+.encryption-devices__row,
+.encryption-devices__notice,
+.encryption-devices__error {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 14px;
+  min-width: 0;
+  border: 1px solid var(--shell-border);
+  background: var(--shell-background);
+  border-radius: 8px;
+}
+.encryption-devices__row-header {
+  width: 100%;
+}
+.encryption-devices__row-header > div,
+.encryption-devices__fingerprint,
+.encryption-devices__approval form,
+.encryption-devices__list {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.encryption-devices__row-header strong {
+  color: var(--shell-text);
+}
+.encryption-devices__row-header > div span,
+.encryption-devices__note {
+  color: var(--shell-text-secondary);
+  font-size: 0.75rem;
+}
+.encryption-devices__id,
+.encryption-devices__fingerprint code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  color: var(--shell-text);
+  font-size: 0.75rem;
+}
+.encryption-devices__fingerprint {
+  width: 100%;
+  padding-block: 10px;
+  border-block: 1px solid var(--shell-border);
+}
+.encryption-devices__fingerprint button {
+  justify-self: start;
+}
+.encryption-devices__status {
+  color: var(--shell-text-secondary);
+}
+.encryption-devices__status.is-authorized {
+  color: var(--shell-primary);
+}
+.encryption-devices__error {
+  color: #ff8181;
+  border-color: #724343;
+}
+.encryption-devices__approval {
+  width: 100%;
+}
+.encryption-devices__approval input,
+.encryption-devices__approval textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--shell-border);
+  background: var(--shell-surface);
+  color: var(--shell-text);
+  font: inherit;
+}
+.encryption-devices__approval input:focus-visible,
+.encryption-devices__approval textarea:focus-visible {
+  outline: 2px solid var(--shell-primary);
+  outline-offset: 2px;
+}
+.encryption-devices__actions {
+  justify-content: flex-start;
+}
+
+.encryption-devices button.encryption-devices__danger {
+  color: #ff8181;
+  border-color: #724343;
+}
+.encryption-devices__retirement-warning {
+  color: #ff8181;
+}
+
+.encryption-devices__approval textarea {
+  resize: vertical;
+  overflow-wrap: anywhere;
+}

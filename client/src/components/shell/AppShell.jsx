@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 
 import ParallaxWordmark from '../branding/ParallaxWordmark.jsx';
 import FilesWorkspace from '../files/FilesWorkspace.jsx';
@@ -7,6 +7,7 @@ import InlineNotice from '../feedback/InlineNotice.jsx';
 import AuthenticatedChatWorkspace from '../chats/AuthenticatedChatWorkspace.jsx';
 
 import useShellViewport from '../../hooks/useShellViewport.js';
+import useAccountDeviceTrust from '../../hooks/useAccountDeviceTrust.js';
 
 import { buildAttachmentIndex } from '../../utils/attachmentIndex.js';
 
@@ -212,6 +213,26 @@ function AppShell({
   };
 
   const [activePage, setActivePage] = useState('chats');
+  const [leaseState, setLeaseState] = useState(null);
+  const scope = `${account.id}:${sessionId}:${sessionRevision}`;
+  const lease = !logoutPending && leaseState?.scope === scope ? leaseState.lease : null;
+  const onLeaseChange = useCallback(
+    (nextLease) => {
+      setLeaseState((previous) =>
+        nextLease ? { scope, lease: nextLease } : previous?.scope === scope ? null : previous,
+      );
+    },
+    [scope],
+  );
+  const deviceTrust = useAccountDeviceTrust({
+    accountId: account.id,
+    sessionId,
+    sessionRevision,
+    lease,
+    enabled: !isPreview && !logoutPending && Boolean(sessionId),
+    page: activePage,
+    onSessionInvalidated,
+  });
 
   const [localMotionPreference, setLocalMotionPreference] = useState('system');
 
@@ -324,6 +345,9 @@ function AppShell({
               sessionId={sessionId}
               sessionRevision={sessionRevision}
               sessionBusy={logoutPending}
+              lease={lease}
+              onEncryptionLeaseChange={onLeaseChange}
+              deviceTrust={deviceTrust}
               onSessionInvalidated={onSessionInvalidated}
             />
           )}
@@ -353,6 +377,9 @@ function AppShell({
             sessionRevision={sessionRevision}
             sessionBusy={logoutPending}
             onSessionAction={onSessionAction}
+            lease={lease}
+            deviceTrust={deviceTrust}
+            onOpenChats={() => navigate('chats')}
             onSessionInvalidated={onSessionInvalidated}
           />
         </div>

@@ -52,7 +52,7 @@ function getScope(req) {
   };
 }
 
-export function createCryptoMaintenanceRouter({ requireAuth, deviceModel }) {
+export function createCryptoMaintenanceRouter({ requireAuth, deviceModel, authorization }) {
   const router = express.Router();
 
   const proofs = createDeviceProofStore();
@@ -119,9 +119,13 @@ export function createCryptoMaintenanceRouter({ requireAuth, deviceModel }) {
         inventory.fallbackKeyId,
       );
 
+      const publicationAllowed = authorization?.enabled
+        ? await authorization.canUse(scope.accountId, scope.deviceId)
+        : true;
       return res.status(200).json({
         nonce,
         inventory,
+        ...(authorization?.enabled ? { enforced: true, publicationAllowed } : {}),
       });
     },
   );
@@ -202,6 +206,10 @@ export function createCryptoMaintenanceRouter({ requireAuth, deviceModel }) {
        * requires signed prekey validation.
        */
 
+      // Read-only possession proof stays available for enrollment. Initial
+      // registration is separate; only authorized devices may publish more keys.
+      if (payload !== null)
+        await authorization?.assertSource(scope.accountId, scope.deviceId, device);
       const inventory =
         payload === null
           ? await getCryptoKeyInventory({

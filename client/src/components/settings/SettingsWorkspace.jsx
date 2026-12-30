@@ -6,6 +6,7 @@ import { summarizeAttachments } from '../../utils/attachmentIndex.js';
 import { formatFileSize } from '../../utils/messageUtils.js';
 
 import DeviceSessions from './DeviceSessions.jsx';
+import EncryptionDevices from './EncryptionDevices.jsx';
 
 import './SettingsWorkspace.css';
 
@@ -15,6 +16,8 @@ const SECTIONS = [
   { id: 'security', label: 'Privacy & security' },
 
   { id: 'devices', label: 'Devices' },
+
+  { id: 'encryption-devices', label: 'Encryption devices' },
 
   { id: 'storage', label: 'Storage' },
 
@@ -144,7 +147,7 @@ function AccountSettings({ account, preview }) {
    PRIVACY AND SECURITY
    ======================================== */
 
-function SecuritySettings({ preview }) {
+function SecuritySettings({ preview, deviceTrust }) {
   return (
     <SettingsSection
       title="Privacy & security"
@@ -152,30 +155,27 @@ function SecuritySettings({ preview }) {
     >
       <SettingsRow
         title="End-to-end encryption"
-        description="Planned encryption layer for messages and attachments."
+        description="Direct messages use end-to-end encryption. Encrypted attachments are planned."
       >
-        <Availability>Not implemented</Availability>
+        {preview ? <Availability>Preview only</Availability> : <Value>Messages</Value>}
       </SettingsRow>
 
       <SettingsRow
         title="Identity verification"
-        description="Verify another user's cryptographic identity."
+        description="Compare and verify each contact device fingerprint in Chats."
       >
-        <Availability />
+        {preview ? <Availability>Preview only</Availability> : <Value>Per device</Value>}
       </SettingsRow>
 
       <SettingsRow
         title="Encryption keys"
-        description="Manage device keys and future recovery options."
+        description="Authorize your own devices under Encryption devices. Recovery is planned."
       >
-        <Availability />
+        {preview ? <Availability>Preview only</Availability> : <Value>Staged</Value>}
       </SettingsRow>
 
-      <SettingsRow
-        title="User discovery"
-        description="Planned exact, case-insensitive username lookup."
-      >
-        {preview ? <Value>Preview only</Value> : <Availability />}
+      <SettingsRow title="User discovery" description="Exact, case-insensitive username lookup.">
+        {preview ? <Value>Preview only</Value> : <Value>Available</Value>}
       </SettingsRow>
 
       <SettingsRow
@@ -183,15 +183,17 @@ function SecuritySettings({ preview }) {
         description={
           preview
             ? 'Preview messages remain in memory only.'
-            : 'Real message storage is not implemented.'
+            : 'Encrypted history is stored locally in this browser.'
         }
       >
-        <Value>{preview ? 'Session only' : 'Unavailable'}</Value>
+        <Value>{preview ? 'Session only' : 'Encrypted locally'}</Value>
       </SettingsRow>
 
       <SettingsNote>
-        Account authentication is separate from cryptographic identity. Secure message delivery is
-        not implemented yet.
+        Account authentication, account-device authorization, and contact verification are separate.
+        {deviceTrust?.enforced
+          ? ' Account-device delivery authorization is enforced.'
+          : ' See Encryption devices for authorization status.'}
       </SettingsNote>
     </SettingsSection>
   );
@@ -233,12 +235,10 @@ function DeviceSettings({
         />
       )}
 
-      <SettingsRow
-        title="Cryptographic device verification"
-        description="Verify device identities for end-to-end encryption."
-      >
-        <Availability>Pending</Availability>
-      </SettingsRow>
+      <SettingsNote>
+        Sign-in sessions are separate from encryption devices. Use Encryption devices to manage
+        cryptographic authorization.
+      </SettingsNote>
     </SettingsSection>
   );
 }
@@ -549,6 +549,10 @@ function SettingsWorkspace({
 
   onSessionAction,
 
+  lease,
+  deviceTrust,
+  onOpenChats,
+
   onSessionInvalidated,
 }) {
   const [section, setSection] = useState('account');
@@ -653,7 +657,7 @@ function SettingsWorkspace({
 
   switch (section) {
     case 'security':
-      content = <SecuritySettings preview={preview} />;
+      content = <SecuritySettings preview={preview} deviceTrust={deviceTrust} />;
 
       break;
 
@@ -670,6 +674,30 @@ function SettingsWorkspace({
         />
       );
 
+      break;
+
+    case 'encryption-devices':
+      content = (
+        <SettingsSection
+          title="Encryption devices"
+          description="Manage the devices authorized to act for your account."
+        >
+          {preview ? (
+            <SettingsNote>
+              Encryption device authorization requires a signed-in account.
+            </SettingsNote>
+          ) : active && !sessionBusy ? (
+            <EncryptionDevices
+              key={`${account.id}:${sessionId}:${sessionRevision}:${lease?.identity.deviceId ?? 'locked'}`}
+              username={account.username}
+              lease={lease}
+              deviceTrust={deviceTrust}
+              onOpenChats={onOpenChats}
+              onSessionInvalidated={onSessionInvalidated}
+            />
+          ) : null}
+        </SettingsSection>
+      );
       break;
 
     case 'storage':

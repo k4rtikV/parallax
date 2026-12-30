@@ -11,6 +11,15 @@ import { createRealtimeInbox } from '../services/realtimeInbox.js';
 import { createRequireAuth, requireDevelopmentRead } from '../middleware/requireAuth.js';
 import { requireDevelopmentOrigin, requireJson } from '../middleware/authSecurity.js';
 import { ApiError, sendApiError } from '../errors/ApiError.js';
+import {
+  DEVICE_ID,
+  SIGNATURE,
+  matches,
+  exactFields,
+  inboxEventsSignatureMessage,
+} from '@parallax/shared';
+import { verifyMaintenanceSignature } from '../security/deviceProof.js';
+import { createDeviceAuthorization, unauthorizedDevice } from '../services/deviceAuthorization.js';
 import { createConversationKeyClaimService } from '../services/conversationKeyClaim.js';
 import {
   openDirectConversation,
@@ -62,6 +71,7 @@ export function createConversationRouter({
   deviceModel = getCryptoDeviceModel(userModel.db),
   messageModel = getEncryptedMessageModel(userModel.db),
   realtime = createRealtimeInbox(),
+  enforcement = false,
 }) {
   const router = express.Router();
   const auth = createRequireAuth({
@@ -74,7 +84,8 @@ export function createConversationRouter({
   const boundary = [requireDevelopmentOrigin, auth, requireJson, parser];
   const readLimit = limiter(60_000, 60);
   const openLimit = limiter(15 * 60_000, 30);
-  const models = { userModel, conversationModel, deviceModel };
+  const authorization = createDeviceAuthorization({ userModel, deviceModel, enabled: enforcement });
+  const models = { userModel, conversationModel, deviceModel, authorization };
   const keyClaims = createConversationKeyClaimService(models);
   const challengeLimit = limiter(15 * 60_000, 30);
   const claimLimit = limiter(15 * 60_000, 20);
@@ -165,10 +176,44 @@ export function createConversationRouter({
 
   const streamLimit = limiter(60_000, 12);
 
+  async function streamDevice(req, conversationId) {
+    if (!enforcement) return null;
+    const { deviceId, issuedAt, signature } = req.query;
+    if (
+      !exactFields(req.query, ['sessionId', 'deviceId', 'issuedAt', 'signature']) ||
+      !matches(DEVICE_ID, deviceId) ||
+      !matches(SIGNATURE, signature) ||
+      typeof issuedAt !== 'string' ||
+      !/^\d{13}$/.test(issuedAt) ||
+      Math.abs(Date.now() - Number(issuedAt)) > 120000
+    )
+      throw unauthorizedDevice();
+    const { userId: accountId, sessionId } = req.auth;
+    const device = await deviceModel
+      .findOne({ userId: accountId, deviceId, status: 'pending' })
+      .select('signingKey agreementKey')
+      .lean();
+    if (!device) throw unauthorizedDevice();
+    verifyMaintenanceSignature({
+      signingKey: device.signingKey,
+      signature,
+      message: inboxEventsSignatureMessage({
+        accountId,
+        deviceId,
+        sessionId,
+        conversationId,
+        issuedAt: Number(issuedAt),
+      }),
+    });
+    await authorization.assertSource(accountId, deviceId, device);
+    return { deviceId, device };
+  }
+
   router.get('/events', requireDevelopmentRead, auth, streamLimit, async (req, res) => {
     if (req.query.sessionId !== req.auth.sessionId)
       throw new ApiError(409, 'SESSION_CHANGED', 'Your authenticated session has changed.');
     const { userId: accountId, sessionId, expiresAt, absoluteExpiresAt } = req.auth;
+    const stream = await streamDevice(req, null);
     const accepted = realtime.subscribe({
       accountId,
       conversationId: null,
@@ -176,7 +221,9 @@ export function createConversationRouter({
       expiresAt: Math.min(expiresAt.getTime(), absoluteExpiresAt.getTime()),
       authorize: async () => {
         await auth(req, res, () => {});
-        return req.auth.userId === accountId && req.auth.sessionId === sessionId;
+        if (req.auth.userId !== accountId || req.auth.sessionId !== sessionId) return false;
+        if (stream) await authorization.assertSource(accountId, stream.deviceId, stream.device);
+        return true;
       },
     });
     if (!accepted) {
@@ -188,6 +235,7 @@ export function createConversationRouter({
   const pendingInbox = createPendingInbox({
     deviceModel,
     messageModel,
+    authorization,
     resolveOwned: (args) => resolveOwnedConversations({ ...args, ...models }),
   });
   const pendingLimit = limiter(60_000, 30);
@@ -224,8 +272,13 @@ export function createConversationRouter({
         })
         .lean();
       if (!membership)
-        throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'The requested conversation is unavailable.');
+        throw new ApiError(
+          404,
+          'CONVERSATION_NOT_FOUND',
+          'The requested conversation is unavailable.',
+        );
 
+      const stream = await streamDevice(req, conversationId);
       const accepted = realtime.subscribe({
         accountId,
         conversationId,
@@ -234,7 +287,9 @@ export function createConversationRouter({
         authorize: async () => {
           // Reuse the live, non-renewing checks in the signed inbox boundary.
           await auth(req, res, () => {});
-          return req.auth.userId === accountId && req.auth.sessionId === sessionId;
+          if (req.auth.userId !== accountId || req.auth.sessionId !== sessionId) return false;
+          if (stream) await authorization.assertSource(accountId, stream.deviceId, stream.device);
+          return true;
         },
       });
       if (!accepted) {

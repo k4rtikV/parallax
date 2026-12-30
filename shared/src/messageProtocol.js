@@ -111,3 +111,22 @@ export function pendingInboxSignatureMessage({ accountId, deviceId, sessionId, i
     after,
   ]);
 }
+
+// Content-free live inbox hints require a device proof during enforcement.
+// The proof is scoped to the current cookie session and stream selector.
+export function inboxEventsSignatureMessage({
+  accountId,
+  deviceId,
+  sessionId,
+  conversationId,
+  issuedAt,
+}) {
+  return JSON.stringify([
+    'parallax:inbox-events:v1',
+    accountId,
+    deviceId,
+    sessionId,
+    conversationId,
+    issuedAt,
+  ]);
+}

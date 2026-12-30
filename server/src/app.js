@@ -10,6 +10,7 @@ import { createAuthRouter } from './routes/authRoutes.js';
 
 import { createCryptoRouter } from './routes/cryptoRoutes.js';
 import { createConversationRouter } from './routes/conversationRoutes.js';
+import { enforcementEnabled } from './services/deviceAuthorization.js';
 import { createRealtimeInbox } from './services/realtimeInbox.js';
 
 import { apiErrorHandler, sendApiError } from './errors/ApiError.js';
@@ -25,6 +26,7 @@ export function createApp({
 } = {}) {
   const app = express();
 
+  const enforcement = enforcementEnabled();
   const isDevelopment = process.env.NODE_ENV === 'development';
 
   app.disable('x-powered-by');
@@ -111,6 +113,7 @@ export function createApp({
 
       createCryptoRouter({
         userModel,
+        enforcement,
 
         databaseConnected,
       }),
@@ -120,7 +123,7 @@ export function createApp({
     app.locals.closeRealtimeInbox = realtime.closeAll;
     app.use(
       '/api/conversations',
-      createConversationRouter({ userModel, databaseConnected, realtime }),
+      createConversationRouter({ userModel, databaseConnected, realtime, enforcement }),
     );
   }
 

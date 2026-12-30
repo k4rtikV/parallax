@@ -1,6 +1,7 @@
 import { getPeerDevices, requestPeerKeyChallenge, claimPeerKey } from '../api/conversationApi.js';
 import { ensureCurrentIdentity } from '../api/authApi.js';
 import { createEncryptedMessaging } from './encryptedMessaging.js';
+import { createAccountDeviceTrust } from './accountDeviceTrust.js';
 
 const ACCOUNT = /^[a-f0-9]{24}$/;
 const DEVICE = /^[A-F0-9]{32}$/;
@@ -447,7 +448,16 @@ export function createPeerVerification({
         transport: messageTransport,
       })
     : null;
+  const deviceTrust = createAccountDeviceTrust({
+    identity,
+    sessionId,
+    run,
+    checkIdentity,
+    sign: (message) => signClaim(machine, identity, message),
+    fingerprint: deviceFingerprint,
+  });
   return {
+    deviceTrust,
     status(peerId, device) {
       return closed ? 'unverified' : getPeerTrustStatus(identity, peerId, device, storage);
     },

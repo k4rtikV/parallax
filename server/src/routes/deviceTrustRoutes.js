@@ -26,7 +26,12 @@ function checkBody(req, fields) {
   return { accountId: req.auth.userId, sessionId: req.auth.sessionId, body };
 }
 
-export function createDeviceTrustRouter({ requireAuth, userModel, deviceModel }) {
+export function createDeviceTrustRouter({
+  requireAuth,
+  userModel,
+  deviceModel,
+  enforcement = false,
+}) {
   const router = express.Router();
   const service = createDeviceTrustService({ userModel, deviceModel });
   const limiter = rateLimit({
@@ -48,7 +53,10 @@ export function createDeviceTrustRouter({ requireAuth, userModel, deviceModel })
   ];
 
   router.get('/device-trust', requireDevelopmentRead, requireAuth, async (req, res) =>
-    res.json(await service.state({ accountId: req.auth.userId })),
+    res.json({
+      ...(await service.state({ accountId: req.auth.userId })),
+      ...(enforcement ? { enforced: true } : {}),
+    }),
   );
   router.post('/device-trust/challenge', ...writeBoundary, async (req, res) =>
     res.json(await service.challenge(checkBody(req, FIELDS))),

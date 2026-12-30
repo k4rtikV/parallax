@@ -23,6 +23,7 @@ import {
 
 import { createCryptoMaintenanceRouter } from './cryptoMaintenanceRoutes.js';
 import { createDeviceTrustRouter } from './deviceTrustRoutes.js';
+import { createDeviceAuthorization, unauthorizedDevice } from '../services/deviceAuthorization.js';
 import { assertLegacyRetirementAllowed } from '../services/deviceTrustService.js';
 
 import { ApiError, sendApiError } from '../errors/ApiError.js';
@@ -33,6 +34,7 @@ export function createCryptoRouter({
   userModel,
 
   databaseConnected,
+  enforcement = false,
 
   sessionModel = getSessionModel(userModel.db),
 
@@ -40,6 +42,7 @@ export function createCryptoRouter({
   throttleModel = getAuthThrottleModel(userModel.db),
 }) {
   const router = express.Router();
+  const authorization = createDeviceAuthorization({ userModel, deviceModel, enabled: enforcement });
 
   const requireAuth = createRequireAuth({
     userModel,
@@ -223,6 +226,7 @@ export function createCryptoRouter({
         throw new ApiError(409, 'SESSION_CHANGED', 'Your authenticated session has changed.');
       }
 
+      if (enforcement) throw unauthorizedDevice();
       await assertLegacyRetirementAllowed({ accountId: req.auth.userId, userModel });
 
       const retiredId = await retireCryptoDevice({
@@ -238,12 +242,13 @@ export function createCryptoRouter({
      DEVICE-AUTHENTICATED MAINTENANCE
      ====================================== */
 
-  router.use(createDeviceTrustRouter({ requireAuth, userModel, deviceModel }));
+  router.use(createDeviceTrustRouter({ requireAuth, userModel, deviceModel, enforcement }));
 
   router.use(
     createCryptoMaintenanceRouter({
       requireAuth,
       deviceModel,
+      authorization,
     }),
   );
 

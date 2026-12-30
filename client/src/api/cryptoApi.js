@@ -25,7 +25,19 @@ const ERROR_MESSAGES = {
 
   CRYPTO_DEVICE_LIMIT_REACHED: 'Your account has reached its five-device limit.',
 
-  CRYPTO_RATE_LIMITED: 'Too many device registration requests. Try again later.',
+  CRYPTO_RATE_LIMITED: 'Too many device registry requests. Try again later.',
+  CRYPTO_TRUST_DENIED: 'This device is not eligible for that authorization action.',
+  CRYPTO_TRUST_CHANGED: 'Device authorization changed. Refresh the device list and try again.',
+  CRYPTO_TRUST_MIGRATION_REQUIRED: 'This existing account requires explicit migration.',
+  CRYPTO_TRUST_FINGERPRINT_MISMATCH: 'The target device fingerprint does not match.',
+  CRYPTO_TRUST_INVALID: 'Account device authorization is unavailable.',
+  CRYPTO_CHALLENGE_INVALID:
+    'The authorization challenge expired or was already used. Refresh and try again.',
+  CRYPTO_CHALLENGE_BUSY: 'Device authorization is busy. Please try again later.',
+  CRYPTO_PROOF_INVALID: 'The server could not verify the device signature.',
+  CRYPTO_DEVICE_UNAUTHORIZED: 'Authorize this encryption device in Settings.',
+  CRYPTO_TRUST_RETIREMENT_REQUIRED: 'Retire this device from another authorized encryption device.',
+  INVALID_CRYPTO_TRUST_REQUEST: 'The device authorization request is invalid.',
 };
 
 function invalidResponse() {
@@ -235,4 +247,81 @@ export async function retireRegisteredCryptoDevice({ deviceId, sessionId, passwo
   if (data?.deviceId !== deviceId || data.retired !== true || data.sessionId !== sessionId)
     throw invalidResponse();
   return true;
+}
+
+// These endpoints return account authorization metadata, independent of the
+// device registry and independent of local contact-fingerprint verification.
+export function validateDeviceTrust(value) {
+  const fields = ['state', 'revision', 'rootDeviceId', 'authorized', 'requested'];
+  if (value && Object.hasOwn(value, 'enforced')) {
+    if (value.enforced !== true) throw invalidResponse();
+    fields.push('enforced');
+  }
+  const validIds = (ids) =>
+    Array.isArray(ids) &&
+    ids.length <= 5 &&
+    ids.every(isDeviceId) &&
+    new Set(ids).size === ids.length;
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).length !== fields.length ||
+    !fields.every((field) => Object.hasOwn(value, field)) ||
+    !validIds(value.authorized) ||
+    !validIds(value.requested) ||
+    value.authorized.length + value.requested.length > 5 ||
+    value.requested.some((id) => value.authorized.includes(id))
+  )
+    throw invalidResponse();
+  const { state, revision, rootDeviceId, authorized, requested } = value;
+  const empty = rootDeviceId === null && authorized.length === 0 && requested.length === 0;
+  if (
+    !(state === 'migration-required' && revision === null && empty) &&
+    !(state === 'bootstrap-required' && revision === 0 && empty) &&
+    !(
+      state === 'initialized' &&
+      Number.isSafeInteger(revision) &&
+      revision > 0 &&
+      isDeviceId(rootDeviceId) &&
+      authorized.includes(rootDeviceId)
+    )
+  )
+    throw invalidResponse();
+  return {
+    state,
+    revision,
+    rootDeviceId,
+    authorized: [...authorized],
+    requested: [...requested],
+    ...(value.enforced === true ? { enforced: true } : {}),
+  };
+}
+
+export async function getDeviceTrust(signal) {
+  return validateDeviceTrust(await request('/device-trust', { signal }));
+}
+
+export async function requestDeviceTrustChallenge(fields, signal) {
+  const data = await request('/device-trust/challenge', { method: 'POST', body: fields, signal });
+  if (
+    !data ||
+    Object.keys(data).length !== 2 ||
+    !/^[A-Za-z0-9_-]{43}$/.test(data.nonce ?? '') ||
+    typeof data.nonce !== 'string' ||
+    !Number.isSafeInteger(data.revision) ||
+    data.revision < 0
+  )
+    throw invalidResponse();
+  return { nonce: data.nonce, revision: data.revision };
+}
+
+export async function commitDeviceTrust(fields, { nonce, signature }, signal) {
+  return validateDeviceTrust(
+    await request('/device-trust/commit', {
+      method: 'POST',
+      body: { ...fields, nonce, signature },
+      signal,
+    }),
+  );
 }

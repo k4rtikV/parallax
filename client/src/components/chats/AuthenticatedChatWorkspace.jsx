@@ -4,6 +4,7 @@ import { getPeerDevices, listConversations, openConversation } from '../../api/c
 import AuthenticatedDiscovery from './AuthenticatedDiscovery.jsx';
 import CryptoStorePanel from '../crypto/CryptoStorePanel.jsx';
 import EncryptedConversation from './EncryptedConversation.jsx';
+import { messagingAccess } from '../../crypto/accountDeviceTrust.js';
 import { openInboxEvents } from '../../crypto/inboxEvents.js';
 import { createInboxSignal, startBackgroundInbox } from '../../crypto/backgroundInbox.js';
 import { startBackgroundOutbox } from '../../crypto/backgroundOutbox.js';
@@ -483,32 +484,44 @@ function AuthenticatedChatWorkspace({
   sessionId,
   sessionRevision,
   sessionBusy,
+  lease,
+  onEncryptionLeaseChange,
+  deviceTrust,
   onSessionInvalidated,
 }) {
   const [selection, setSelection] = useState(null);
   const [showSecurity, setShowSecurity] = useState(false);
-  const [leaseState, setLeaseState] = useState(null);
   const scope = `${account.id}:${sessionId}:${sessionRevision}`;
   const selected = selection?.scope === scope ? selection.conversation : null;
-  const lease = leaseState?.scope === scope && !sessionBusy ? leaseState.lease : null;
-  const showChat = !!(active && selected?.peer.username && lease?.messages && !showSecurity);
+  const access = messagingAccess(lease, deviceTrust);
+  const deliveryLease = access.allowed ? lease : null;
+  const enforced = access.enforced;
+  const refreshAuthorization = deviceTrust?.refresh;
+  const showChat = !!(
+    active &&
+    selected?.peer.username &&
+    deliveryLease?.messages &&
+    !showSecurity
+  );
   const channel = useMemo(() => createInboxSignal(), [lease]);
   const latestLease = useRef(null);
   const foreground = useRef({ activeId: null, paused: false });
   const invalidated = useRef(onSessionInvalidated);
   const [notificationState, setNotificationState] = useState(null);
   const notifications =
-    lease && notificationState?.lease === lease ? notificationState : EMPTY_NOTIFICATIONS;
+    deliveryLease && notificationState?.lease === deliveryLease
+      ? notificationState
+      : EMPTY_NOTIFICATIONS;
 
   useLayoutEffect(() => {
-    latestLease.current = lease;
+    latestLease.current = deliveryLease;
     foreground.current = {
       activeId: showChat ? selected.id : null,
       paused: Boolean(active && selected && showSecurity),
     };
     invalidated.current = onSessionInvalidated;
     channel.notifyOutbox();
-  }, [lease, active, selected, showChat, showSecurity, onSessionInvalidated, channel]);
+  }, [deliveryLease, active, selected, showChat, showSecurity, onSessionInvalidated, channel]);
 
   const onUnread = useCallback(
     (id, count, restoreOnly = false) => {
@@ -524,20 +537,23 @@ function AuthenticatedChatWorkspace({
   );
 
   useEffect(() => {
-    if (!lease?.messages) return;
+    if (!deliveryLease?.messages) return;
     let stopped = false;
     let stopEvents;
     const getForeground = () =>
-      latestLease.current === lease ? foreground.current : { activeId: null, paused: true };
+      latestLease.current === deliveryLease ? foreground.current : { activeId: null, paused: true };
     function update(mutator) {
-      if (stopped || latestLease.current !== lease) return;
+      if (stopped || latestLease.current !== deliveryLease) return;
       setNotificationState((previous) => {
-        const state = previous?.lease === lease ? previous : { ...EMPTY_NOTIFICATIONS, lease };
+        const state =
+          previous?.lease === deliveryLease
+            ? previous
+            : { ...EMPTY_NOTIFICATIONS, lease: deliveryLease };
         return mutator(state);
       });
     }
     const background = startBackgroundInbox({
-      messages: lease.messages,
+      messages: deliveryLease.messages,
       channel,
       getForeground,
       onFound: (page) =>
@@ -556,13 +572,20 @@ function AuthenticatedChatWorkspace({
       onUnread,
       onError: (error) => {
         if (stopped) return;
-        if (error) handleAuthError(error, invalidated.current);
+        if (error) {
+          handleAuthError(error, invalidated.current);
+          if (
+            error.code === 'CRYPTO_DEVICE_UNAUTHORIZED' ||
+            (enforced && error.code === 'CRYPTO_DEVICE_NOT_FOUND')
+          )
+            refreshAuthorization?.();
+        }
         const message = error ? 'Background synchronization will retry.' : '';
         update((state) => (state.error === message ? state : { ...state, error: message }));
       },
     });
     const outbox = startBackgroundOutbox({
-      messages: lease.messages,
+      messages: deliveryLease.messages,
       channel,
       getForeground,
       onScanError: (unavailable) => {
@@ -572,7 +595,14 @@ function AuthenticatedChatWorkspace({
         );
       },
       onError: (error) => {
-        if (!stopped && latestLease.current === lease) handleAuthError(error, invalidated.current);
+        if (!stopped && latestLease.current === deliveryLease) {
+          handleAuthError(error, invalidated.current);
+          if (
+            error.code === 'CRYPTO_DEVICE_UNAUTHORIZED' ||
+            (enforced && error.code === 'CRYPTO_DEVICE_NOT_FOUND')
+          )
+            refreshAuthorization?.();
+        }
         // Pending delivery status remains in its encrypted conversation; never
         // expose message content or recipient information in a global error.
       },
@@ -583,6 +613,7 @@ function AuthenticatedChatWorkspace({
       if (navigator.onLine === false) return;
       stopEvents = openInboxEvents({
         sessionId,
+        ...(enforced ? { getProof: deliveryLease.messages.eventProof } : {}),
         onReady: () => channel.notify(true),
         onInbox: () => channel.notify(),
         onUnavailable: () => channel.notify(false),
@@ -601,16 +632,14 @@ function AuthenticatedChatWorkspace({
       window.removeEventListener('online', connect);
       window.removeEventListener('offline', connect);
     };
-  }, [lease, sessionId, channel, onUnread]);
+  }, [deliveryLease, enforced, sessionId, channel, onUnread, refreshAuthorization]);
 
   const onLeaseChange = useCallback(
     (lease) => {
       if (!lease) setNotificationState(null);
-      setLeaseState((previous) =>
-        lease ? { scope, lease } : previous?.scope === scope ? null : previous,
-      );
+      onEncryptionLeaseChange(lease);
     },
-    [scope],
+    [onEncryptionLeaseChange],
   );
 
   return (
@@ -622,7 +651,7 @@ function AuthenticatedChatWorkspace({
             account={account}
             sessionId={sessionId}
             selectedId={selected?.id}
-            lease={lease}
+            lease={deliveryLease}
             notifications={notifications}
             onUnread={onUnread}
             onSelect={(conversation) => {
@@ -644,17 +673,17 @@ function AuthenticatedChatWorkspace({
                 <span>Direct conversation</span>
               </div>
             </header>
-            {!showChat && (
+            {!showChat && (!lease || deliveryLease) && (
               <PeerDevices
                 key={scope + ':' + selected.id + ':' + (lease ? 'unlocked' : 'locked')}
                 account={account}
                 sessionId={sessionId}
                 conversation={selected}
-                lease={lease}
+                lease={deliveryLease}
                 onSessionInvalidated={onSessionInvalidated}
               />
             )}
-            {!showChat && lease?.messages && (
+            {!showChat && deliveryLease?.messages && (
               <button
                 type="button"
                 className="direct-conversation-action back-to-encrypted-chat"
@@ -669,8 +698,9 @@ function AuthenticatedChatWorkspace({
           <EncryptedConversation
             key={scope + ':' + selected.id}
             conversation={selected}
-            lease={lease}
+            lease={deliveryLease}
             channel={channel}
+            onAuthorizationChanged={refreshAuthorization}
             onUnread={onUnread}
             onSessionInvalidated={onSessionInvalidated}
             onSecurity={() => setShowSecurity(true)}
@@ -680,6 +710,7 @@ function AuthenticatedChatWorkspace({
           <CryptoStorePanel
             key={scope}
             onLeaseChange={onLeaseChange}
+            deviceTrust={deviceTrust}
             account={account}
             sessionId={sessionId}
             sessionRevision={sessionRevision}

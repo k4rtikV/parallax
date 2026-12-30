@@ -20,6 +20,7 @@ const ERRORS = {
     'The peer has no available one-time keys. Ask them to unlock encryption again.',
   CRYPTO_PROOF_INVALID: 'The device proof was rejected. Unlock again and retry.',
   CRYPTO_CHALLENGE_INVALID: 'The device challenge expired. Retry session preparation.',
+  CRYPTO_DEVICE_UNAUTHORIZED: 'Authorize this encryption device in Settings before messaging.',
   CRYPTO_DEVICE_NOT_FOUND: 'This encryption device is unavailable.',
   INVALID_MESSAGE: 'The encrypted message was rejected. Check the device and try again.',
   MESSAGE_ID_CONFLICT: 'The saved message conflicts with an existing message. Sending was blocked.',

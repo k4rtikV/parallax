@@ -35,7 +35,8 @@
     "test:crypto-inventory": "node --env-file=server/.env --test server/tests/cryptoKeyInventory.integration.test.js",
     "test:crypto-maintenance": "node --test server/tests/deviceProof.test.js client/tests/cryptoMaintenance.test.js",
     "test:crypto-namespaces": "node --env-file=server/.env --test server/tests/cryptoKeyNamespace.integration.test.js",
-    "test:device-trust": "node --test server/tests/deviceTrust.test.js",
+    "test:device-trust": "node --test server/tests/deviceTrust.test.js client/tests/deviceTrust.test.js server/tests/deviceMigration.test.js client/tests/deviceMigration.test.js server/tests/deviceAuthorization.test.js client/tests/deviceAuthorization.test.js server/tests/conversationKeyClaim.test.js",
+    "device-trust:migrate": "node --env-file=server/.env server/scripts/migrateDeviceTrust.js",
     "test:device-trust-db": "node --env-file=server/.env --test server/tests/deviceTrust.integration.test.js"
   },
   "workspaces": [

@@ -124,6 +124,7 @@ export function createEncryptedMessageService(models, { onStored = () => {} } = 
       senderDeviceId: deviceId,
       messageId,
     };
+    await models.authorization?.assertSource(accountId, deviceId, source);
     const existing = await models.messageModel.findOne(filter).lean();
     if (existing) {
       if (existing.digest !== digest) throw conflict();
@@ -137,6 +138,14 @@ export function createEncryptedMessageService(models, { onStored = () => {} } = 
         peer.keys['curve25519:' + target.deviceId] !== target.agreementKey
       )
         throw changed();
+    }
+    if (models.authorization?.enabled) {
+      const active = await models.authorization.activeAuthorizedIds(
+        peerId,
+        checked.map((target) => target.deviceId),
+      );
+      if (checked.some((target) => !active.has(target.deviceId))) throw changed();
+      await models.authorization.assertSource(accountId, deviceId, source);
     }
     try {
       const result = await models.messageModel.create({ ...identity, digest, targets: checked });
@@ -189,6 +198,7 @@ export function createEncryptedMessageService(models, { onStored = () => {} } = 
         values,
       }),
     });
+    await models.authorization?.assertSource(accountId, body.deviceId, source);
     return { peerId, directory, source };
   }
 
@@ -223,32 +233,38 @@ export function createEncryptedMessageService(models, { onStored = () => {} } = 
       .sort({ _id: 1 })
       .limit(INBOX_BATCH)
       .lean();
-    const messages = records.map((record) => {
-      const target = record.targets.find((x) => x.deviceId === body.deviceId);
-      if (
-        !target ||
-        target.signingKey !== source.signingKey ||
-        target.agreementKey !== source.agreementKey ||
-        target.receivedAt
-      )
-        throw unavailable();
-      return {
-        id: String(record._id),
-        conversationId: String(record.conversationId),
-        senderAccountId: String(record.senderAccountId),
-        senderDeviceId: record.senderDeviceId,
-        recipientAccountId: String(record.recipientAccountId),
-        messageId: record.messageId,
-        createdAt: record.createdAt,
-        target: {
-          deviceId: target.deviceId,
-          signingKey: target.signingKey,
-          agreementKey: target.agreementKey,
-          ciphertext: target.ciphertext,
-          signature: target.signature,
-        },
-      };
-    });
+    const active = models.authorization?.enabled
+      ? await models.authorization.activeAuthorizedIds(peerId, allowed)
+      : new Set(allowed);
+    await models.authorization?.assertSource(accountId, body.deviceId, source);
+    const messages = records
+      .filter((record) => !models.authorization?.enabled || active.has(record.senderDeviceId))
+      .map((record) => {
+        const target = record.targets.find((x) => x.deviceId === body.deviceId);
+        if (
+          !target ||
+          target.signingKey !== source.signingKey ||
+          target.agreementKey !== source.agreementKey ||
+          target.receivedAt
+        )
+          throw unavailable();
+        return {
+          id: String(record._id),
+          conversationId: String(record.conversationId),
+          senderAccountId: String(record.senderAccountId),
+          senderDeviceId: record.senderDeviceId,
+          recipientAccountId: String(record.recipientAccountId),
+          messageId: record.messageId,
+          createdAt: record.createdAt,
+          target: {
+            deviceId: target.deviceId,
+            signingKey: target.signingKey,
+            agreementKey: target.agreementKey,
+            ciphertext: target.ciphertext,
+            signature: target.signature,
+          },
+        };
+      });
     return { messages };
   }
 
@@ -261,6 +277,7 @@ export function createEncryptedMessageService(models, { onStored = () => {} } = 
       pattern: ACCOUNT_ID,
       max: INBOX_BATCH,
     });
+    await models.authorization?.assertSource(accountId, body.deviceId, source);
     await models.messageModel.updateMany(
       {
         _id: { $in: body.ids },

@@ -16,6 +16,7 @@ export default function EncryptedConversation({
   channel,
   onUnread,
   onSessionInvalidated,
+  onAuthorizationChanged,
   onSecurity,
 }) {
   const [rows, setRows] = useState([]);
@@ -49,6 +50,11 @@ export default function EncryptedConversation({
     invalidated.current = onSessionInvalidated;
   }, [onSessionInvalidated]);
   function handleError(error) {
+    if (
+      error.code === 'CRYPTO_DEVICE_UNAUTHORIZED' ||
+      (lease.maintenance?.enforced && error.code === 'CRYPTO_DEVICE_NOT_FOUND')
+    )
+      onAuthorizationChanged?.();
     if (['SESSION_CHANGED', 'AUTHENTICATION_REQUIRED'].includes(error.code))
       invalidated.current?.();
     setError(error.message || 'Encrypted delivery is unavailable.');
@@ -164,6 +170,11 @@ export default function EncryptedConversation({
             if (controller.signal.aborted) return;
             if (['SESSION_CHANGED', 'AUTHENTICATION_REQUIRED'].includes(error.code))
               invalidated.current?.();
+            if (
+              error.code === 'CRYPTO_DEVICE_UNAUTHORIZED' ||
+              (lease.maintenance?.enforced && error.code === 'CRYPTO_DEVICE_NOT_FOUND')
+            )
+              onAuthorizationChanged?.();
             setError(error.message || 'Unable to retry encrypted delivery.');
             // A transient failure before the durable retry claim must not cause
             // repeated identity/network checks at the normal polling interval.
@@ -183,6 +194,11 @@ export default function EncryptedConversation({
           setVerified(0);
           if (['SESSION_CHANGED', 'AUTHENTICATION_REQUIRED'].includes(error.code))
             invalidated.current?.();
+          if (
+            error.code === 'CRYPTO_DEVICE_UNAUTHORIZED' ||
+            (lease.maintenance?.enforced && error.code === 'CRYPTO_DEVICE_NOT_FOUND')
+          )
+            onAuthorizationChanged?.();
           setSyncError(error.message || 'Unable to check encrypted messages.');
           nextDelay = transientDeliveryError(error) ? deliveryDelay(error, syncFailures) : 15000;
           blockedUntil = Date.now() + nextDelay;
@@ -212,7 +228,7 @@ export default function EncryptedConversation({
       document.removeEventListener('visibilitychange', visibilityChanged);
       if (lifecycle.current === controller) lifecycle.current = null;
     };
-  }, [lease, conversation, channel, onUnread]);
+  }, [lease, conversation, channel, onUnread, onAuthorizationChanged]);
   useEffect(() => {
     function displayed() {
       displayedRef.current = document.visibilityState === 'visible' ? unreadIds(rows) : [];

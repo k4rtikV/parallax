@@ -211,6 +211,7 @@ export async function openCryptoStore({ accountId, sessionId, passphrase, mode, 
     return {
       peers,
       messages: peers.messages,
+      deviceTrust: peers.deviceTrust,
       sessionId,
       identity: metadata,
 

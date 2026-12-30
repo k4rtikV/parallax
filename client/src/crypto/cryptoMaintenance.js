@@ -9,6 +9,8 @@ const ERROR_MESSAGES = {
 
   SESSION_CHANGED: 'Your authenticated session has changed.',
 
+  CRYPTO_DEVICE_UNAUTHORIZED: 'Authorize this device in Settings before synchronizing keys.',
+
   CRYPTO_PROOF_INVALID: 'The server could not verify this cryptographic device.',
 
   CRYPTO_CHALLENGE_INVALID: 'The device challenge has expired. Unlock again to retry.',
@@ -287,6 +289,14 @@ export async function maintainCryptoKeys({
   }
 
   const initial = validateInventory(challenge.inventory);
+  const enforced = challenge.enforced === true;
+  if (
+    (Object.hasOwn(challenge, 'enforced') && !enforced) ||
+    (enforced && typeof challenge.publicationAllowed !== 'boolean') ||
+    (!enforced && Object.hasOwn(challenge, 'publicationAllowed'))
+  )
+    throw invalidResponse();
+  const proofOnly = enforced && !challenge.publicationAllowed;
 
   /*
    * Give the SDK actual server counts.
@@ -294,11 +304,11 @@ export async function maintainCryptoKeys({
    * to be generated or rotated.
    */
 
-  await synchronizeCounts(machine, sdk, initial);
+  if (!proofOnly) await synchronizeCounts(machine, sdk, initial);
 
   signal?.throwIfAborted();
 
-  const requests = await machine.outgoingRequests();
+  const requests = proofOnly ? [] : await machine.outgoingRequests();
 
   try {
     signal?.throwIfAborted();
@@ -385,6 +395,7 @@ export async function maintainCryptoKeys({
       proofVerified: true,
 
       uploadedKeys: Boolean(upload),
+      ...(enforced ? { enforced: true, publicationAllowed: !proofOnly } : {}),
     };
   } finally {
     for (const item of requests) {

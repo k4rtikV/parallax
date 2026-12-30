@@ -11,3 +11,5 @@ export {
 export * from './messageProtocol.js';
 
 export * from './deviceTrustProtocol.js';
+
+export * from './deviceMigrationProtocol.js';

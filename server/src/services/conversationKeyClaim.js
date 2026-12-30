@@ -47,6 +47,7 @@ export function createConversationKeyClaimService(models) {
       .lean();
     if (!source)
       throw new ApiError(404, 'CRYPTO_DEVICE_NOT_FOUND', 'The local device is unavailable.');
+    await models.authorization?.assertSource(accountId, sourceDeviceId, source);
     const scope = { accountId, deviceId: sourceDeviceId, sessionId };
     const binding = JSON.stringify([
       conversationId,
@@ -88,6 +89,15 @@ export function createConversationKeyClaimService(models) {
       signingKey: source.signingKey,
     });
     if (proof.expectedFallbackId !== binding) throw changed();
+    if (models.authorization?.enabled) {
+      if (
+        !(await models.authorization.activeAuthorizedIds(peerId, [targetDeviceId])).has(
+          targetDeviceId,
+        )
+      )
+        throw changed();
+      await models.authorization.assertSource(scope.accountId, scope.deviceId, source);
+    }
     const key = await claimCryptoKey({
       userId: peerId,
       deviceId: targetDeviceId,

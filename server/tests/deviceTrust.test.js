@@ -14,7 +14,10 @@ import { createDeviceTrustRouter } from '../src/routes/deviceTrustRoutes.js';
 import { ApiError, apiErrorHandler } from '../src/errors/ApiError.js';
 import { DEVELOPMENT_ORIGIN } from '../src/middleware/authSecurity.js';
 import User, { toPublicUser } from '../src/models/User.js';
-import { deviceFingerprint } from '../../client/src/crypto/peerVerification.js';
+import {
+  deviceFingerprint,
+  createPeerVerification,
+} from '../../client/src/crypto/peerVerification.js';
 
 const accountId = '0123456789abcdef01234567';
 const otherId = '0123456789abcdef01234568';
@@ -56,11 +59,14 @@ function query(value) {
     select() {
       return this;
     },
+    session() {
+      return this;
+    },
     lean: async () => structuredClone(value),
   };
 }
 
-function fixtures({ legacy = false, limit } = {}) {
+function fixtures({ legacy = false, limit, failRetirement = false } = {}) {
   const users = new Map([
     [accountId, { status: 'active', ...(legacy ? {} : { deviceTrust: initialDeviceTrust() }) }],
     [otherId, { status: 'active', deviceTrust: initialDeviceTrust() }],
@@ -100,7 +106,34 @@ function fixtures({ legacy = false, limit } = {}) {
           : null,
       );
     },
+    async updateOne(filter, update, options) {
+      assert.ok(options.session);
+      const record = devices.get(filter.deviceId)?.record;
+      if (
+        failRetirement ||
+        !record ||
+        !Object.entries(filter).every(([key, value]) => record[key] === value)
+      )
+        return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+      Object.assign(record, structuredClone(update.$set));
+      return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
+    },
   };
+  // Rollback-capable in-memory fixture; real replica-set atomicity is tested separately.
+  const runRetirementTransaction = async (work) => {
+    const beforeUsers = structuredClone(users);
+    const beforeDevices = [...devices].map(([id, device]) => [id, structuredClone(device.record)]);
+    const beforeWrites = writes;
+    try {
+      return await work({ mockSession: true });
+    } catch (error) {
+      for (const [id, user] of beforeUsers) users.set(id, user);
+      for (const [id, record] of beforeDevices) devices.get(id).record = record;
+      writes = beforeWrites;
+      throw error;
+    }
+  };
+  userModel.db = { transaction: runRetirementTransaction };
   const service = createDeviceTrustService({ userModel, deviceModel, now: () => now, limit });
   function args(action, deviceId = a, targetDeviceId = deviceId, owner = accountId) {
     return {
@@ -401,4 +434,215 @@ test('device trust HTTP routes reject anonymous, wrong origin, mismatched sessio
   assert.equal(commit.status, 200);
   assert.deepEqual(commit.data.authorized, [a]);
   assert.equal((await request('/commit', { ...signed.body, sessionId })).status, 403);
+});
+
+test('client engine lease signs real bootstrap, request, approval and retirement proofs through the server routes', async (t) => {
+  const f = fixtures();
+  const app = express();
+  app.get('/api/crypto/devices', (_req, res) => {
+    res.json({
+      devices: [a, b].map((id) => {
+        const record = f.devices.get(id).record;
+        return {
+          deviceId: id,
+          matrixUserId: '@' + accountId + ':parallax.invalid',
+          keys: { ed25519: record.signingKey, curve25519: record.agreementKey },
+          status: record.status,
+          oneTimeKeyCount: 1,
+          createdAt: '2026-12-27T12:00:00.000Z',
+        };
+      }),
+    });
+  });
+  app.use(
+    '/api/crypto',
+    createDeviceTrustRouter({
+      userModel: f.userModel,
+      deviceModel: f.deviceModel,
+      requireAuth(req, _res, next) {
+        req.auth = { userId: accountId, sessionId };
+        next();
+      },
+    }),
+  );
+  app.use(apiErrorHandler);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const nativeFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (path, options) =>
+    nativeFetch('http://127.0.0.1:' + server.address().port + path, {
+      ...options,
+      headers: { ...options.headers, Origin: DEVELOPMENT_ORIGIN },
+    }),
+  );
+  let signatures = 0;
+  let freed = 0;
+  function engine(id) {
+    const device = f.devices.get(id);
+    const userId = '@' + accountId + ':parallax.invalid';
+    return createPeerVerification({
+      machine: {
+        async sign(message) {
+          signatures++;
+          return {
+            asJSON: () =>
+              JSON.stringify({ [userId]: { ['ed25519:' + id]: device.signature(message) } }),
+            free: () => {
+              freed++;
+            },
+          };
+        },
+      },
+      sdk: {},
+      storage: {},
+      sessionId,
+      identity: {
+        accountId,
+        deviceId: id,
+        userId,
+        keys: { ed25519: device.record.signingKey, curve25519: device.record.agreementKey },
+      },
+      checkIdentity: async (identity) =>
+        assert.deepEqual(identity, { user: { id: accountId }, session: { id: sessionId } }),
+    });
+  }
+  const root = engine(a);
+  const newDevice = engine(b);
+  t.after(async () => {
+    await root.close();
+    await newDevice.close();
+  });
+  await assert.rejects(newDevice.deviceTrust.authorize({ action: 'bootstrap' }), {
+    code: 'CRYPTO_TRUST_DENIED',
+  });
+  assert.equal(signatures, 0);
+  assert.deepEqual((await root.deviceTrust.authorize({ action: 'bootstrap' })).authorized, [a]);
+  assert.deepEqual((await newDevice.deviceTrust.authorize({ action: 'request' })).requested, [b]);
+  await assert.rejects(
+    root.deviceTrust.authorize({
+      action: 'approve',
+      targetDeviceId: b,
+      confirmation: '0'.repeat(64),
+    }),
+    /Fingerprint mismatch/,
+  );
+  assert.equal(signatures, 2);
+  const confirmed = await root.deviceTrust.authorize({
+    action: 'approve',
+    targetDeviceId: b,
+    confirmation: trustFingerprint(accountId, f.devices.get(b).record),
+  });
+  assert.deepEqual(confirmed.authorized, [a, b]);
+  assert.deepEqual(confirmed.requested, []);
+  assert.equal(confirmed.revision, 3);
+  assert.equal(signatures, 3);
+  assert.equal(freed, 3);
+  assert.equal(f.writes(), 3);
+  const retired = await newDevice.deviceTrust.authorize({
+    action: 'retire',
+    targetDeviceId: a,
+    targetKeys: {
+      ed25519: f.devices.get(a).record.signingKey,
+      curve25519: f.devices.get(a).record.agreementKey,
+    },
+    confirmation: 'RETIRE',
+  });
+  assert.deepEqual(retired.authorized, [b]);
+  assert.equal(retired.rootDeviceId, b);
+  assert.equal(retired.revision, 4);
+  assert.equal(f.devices.get(a).record.status, 'retired');
+  assert.equal(signatures, 4);
+  assert.equal(freed, 4);
+});
+
+test('signed retirement transfers a retired root, preserves registry keys and prevents self-retirement and replay', async () => {
+  const f = fixtures();
+  await f.apply(f.args('bootstrap'));
+  await f.apply(f.args('request', b));
+  await f.apply(f.args('approve', a, b));
+  const original = structuredClone(f.devices.get(a).record);
+  const proof = await f.proof(f.args('retire', b, a));
+  const result = await f.service.commit(proof);
+  assert.equal(result.rootDeviceId, b);
+  assert.equal(result.revision, 4);
+  assert.deepEqual(result.authorized, [b]);
+  assert.deepEqual(result.requested, []);
+  assert.deepEqual(f.devices.get(a).record, {
+    ...original,
+    status: 'retired',
+    retiredAt: new Date(1000),
+  });
+  assert.equal(f.devices.size, 6);
+  await assert.rejects(f.service.commit(proof), { code: 'CRYPTO_TRUST_DENIED' });
+  await assert.rejects(f.service.challenge(f.args('retire', b, b)), {
+    code: 'CRYPTO_TRUST_DENIED',
+  });
+  await assert.rejects(f.service.challenge(f.args('request', a)), { code: 'CRYPTO_TRUST_DENIED' });
+  await assert.rejects(f.service.challenge(f.args('bootstrap', a)), {
+    code: 'CRYPTO_TRUST_DENIED',
+  });
+});
+
+test('retirement is denied to unapproved, foreign, retired, self and uninitialized actors; requested target is removed', async () => {
+  const f = fixtures();
+  await assert.rejects(f.service.challenge(f.args('retire', a, b)), {
+    code: 'CRYPTO_TRUST_DENIED',
+  });
+  await f.apply(f.args('bootstrap'));
+  await f.apply(f.args('request', b));
+  await assert.rejects(f.service.challenge(f.args('retire', b, a)), {
+    code: 'CRYPTO_TRUST_DENIED',
+  });
+  await assert.rejects(f.service.challenge(f.args('retire', a, a)), {
+    code: 'CRYPTO_TRUST_DENIED',
+  });
+  await assert.rejects(f.service.challenge(f.args('retire', a, otherDevice)), {
+    code: 'CRYPTO_TRUST_DENIED',
+  });
+  const mismatch = f.args('retire', a, b);
+  mismatch.body.fingerprint = '0'.repeat(64);
+  await assert.rejects(f.service.challenge(mismatch), {
+    code: 'CRYPTO_TRUST_FINGERPRINT_MISMATCH',
+  });
+  const stale = await f.proof(f.args('approve', a, b));
+  const result = await f.apply(f.args('retire', a, b));
+  assert.deepEqual(result.authorized, [a]);
+  assert.deepEqual(result.requested, []);
+  await assert.rejects(f.service.commit(stale), { code: 'CRYPTO_TRUST_DENIED' });
+  await f.apply(f.args('retire', a, c));
+  assert.equal(f.devices.get(c).record.status, 'retired');
+  await assert.rejects(f.service.challenge(f.args('retire', b, c)), {
+    code: 'CRYPTO_TRUST_DENIED',
+  });
+  const legacy = fixtures({ legacy: true });
+  await assert.rejects(legacy.service.challenge(legacy.args('retire', a, b)), {
+    code: 'CRYPTO_TRUST_MIGRATION_REQUIRED',
+  });
+});
+
+test('failed registry update rolls back the ledger write and a consumed retirement proof cannot be retried', async () => {
+  const f = fixtures({ failRetirement: true });
+  await f.apply(f.args('bootstrap'));
+  const state = await f.service.state({ accountId });
+  const proof = await f.proof(f.args('retire', a, b));
+  await assert.rejects(f.service.commit(proof), { code: 'CRYPTO_TRUST_CHANGED' });
+  assert.deepEqual(await f.service.state({ accountId }), state);
+  assert.equal(f.devices.get(b).record.status, 'pending');
+  assert.equal(f.writes(), 1);
+  await assert.rejects(f.service.commit(proof));
+  assert.deepEqual(await f.service.state({ accountId }), state);
+});
+
+test('retirement proof must be renewed after competing authorization changes', async () => {
+  const f = fixtures();
+  await f.apply(f.args('bootstrap'));
+  const stale = await f.proof(f.args('retire', a, b));
+  await f.apply(f.args('request', b));
+  await f.apply(f.args('approve', a, b));
+  await assert.rejects(f.service.commit(stale), { code: 'CRYPTO_TRUST_CHANGED' });
+  assert.equal(f.devices.get(b).record.status, 'pending');
+  assert.deepEqual((await f.service.state({ accountId })).authorized, [a, b]);
+  const result = await f.apply(f.args('retire', a, b));
+  assert.deepEqual(result.authorized, [a]);
 });

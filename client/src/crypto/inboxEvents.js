@@ -5,6 +5,7 @@ export function openInboxEvents({
   onReady,
   onInbox,
   onUnavailable,
+  getProof,
   EventSourceClass = globalThis.EventSource,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -14,6 +15,7 @@ export function openInboxEvents({
   let watchdog;
   let closed = false;
   let ready = false;
+  const controller = new AbortController();
 
   function disconnect() {
     clearTimer(watchdog);
@@ -36,14 +38,20 @@ export function openInboxEvents({
     watchdog = setTimer(retry, 35000);
   }
 
-  function connect() {
+  function open(proof) {
     if (closed || !EventSourceClass) return;
     try {
+      const params = new URLSearchParams({ sessionId });
+      if (proof) {
+        params.set('deviceId', proof.deviceId);
+        params.set('issuedAt', String(proof.issuedAt));
+        params.set('signature', proof.signature);
+      }
       const current = new EventSourceClass(
         '/api/conversations' +
           (conversationId === null ? '' : '/' + encodeURIComponent(conversationId)) +
-          '/events?sessionId=' +
-          encodeURIComponent(sessionId),
+          '/events?' +
+          params.toString(),
       );
       source = current;
       const active = () => !closed && source === current;
@@ -70,9 +78,25 @@ export function openInboxEvents({
     }
   }
 
+  function connect() {
+    if (closed || !EventSourceClass) return;
+    if (!getProof) return open();
+    // The signing capability remains in the unlocked lease, including on
+    // reconnect. A busy/locked engine falls back to the existing polling.
+    Promise.resolve()
+      .then(() => getProof({ conversationId, signal: controller.signal }))
+      .then((proof) => {
+        if (!closed) open(proof);
+      })
+      .catch(() => {
+        if (!closed) retry();
+      });
+  }
+
   connect();
   return () => {
     closed = true;
+    controller.abort();
     clearTimer(reconnect);
     disconnect();
   };
