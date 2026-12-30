@@ -11,6 +11,7 @@ import { getUserModel } from '../src/models/User.js';
 import { getCryptoDeviceModel } from '../src/models/CryptoDevice.js';
 import { registerAccount } from '../src/services/authService.js';
 import { registerCryptoDevice, retireCryptoDevice } from '../src/services/cryptoDeviceService.js';
+import { createDeviceAuthorization } from '../src/services/deviceAuthorization.js';
 import { createOfflineDeviceMigration } from '../src/services/deviceMigrationService.js';
 import { canonicalJson } from '../src/security/matrixKeyValidation.js';
 import {
@@ -110,6 +111,7 @@ test(
       passwordHash: '$argon2id$v=19$m=65536,t=3,p=1$AAAA$BBBB',
     });
     const first = createDeviceTrustService({ userModel, deviceModel });
+    const gate = createDeviceAuthorization({ userModel, deviceModel, enabled: true });
     const second = createDeviceTrustService({ userModel, deviceModel });
     assert.equal((await first.state({ accountId })).state, 'bootstrap-required');
     assert.equal(
@@ -135,6 +137,14 @@ test(
       });
       assert.equal(registration.device.status, 'pending');
     }
+
+    await assert.rejects(gate.assertSource(accountId, root.deviceId), {
+      code: 'CRYPTO_DEVICE_UNAUTHORIZED',
+    });
+    assert.equal(
+      (await gate.activeAuthorizedIds(accountId, [root.deviceId, targetA.deviceId])).size,
+      0,
+    );
 
     async function makeProof(service, action, actor, target = actor) {
       const sessionId = 'fixture-session';
@@ -170,6 +180,14 @@ test(
     ]);
     const boot = await Promise.allSettled([first.commit(roots[0]), second.commit(roots[1])]);
     assert.equal(boot.filter((r) => r.status === 'fulfilled').length, 1);
+    await gate.assertSource(accountId, root.deviceId, root);
+    await assert.rejects(gate.assertSource(accountId, targetA.deviceId), {
+      code: 'CRYPTO_DEVICE_UNAUTHORIZED',
+    });
+    assert.deepEqual(
+      await gate.activeAuthorizedIds(accountId, [root.deviceId, targetA.deviceId]),
+      new Set([root.deviceId]),
+    );
     await first.commit(await makeProof(first, 'request', targetA));
     await second.commit(await makeProof(second, 'request', targetB));
     const approvals = await Promise.all([
@@ -195,6 +213,14 @@ test(
       new Set([root.deviceId, targetA.deviceId, targetB.deviceId]),
     );
     assert.deepEqual(final.requested, []);
+    assert.deepEqual(
+      await gate.activeAuthorizedIds(accountId, [
+        root.deviceId,
+        targetA.deviceId,
+        targetB.deviceId,
+      ]),
+      new Set(final.authorized),
+    );
     const stored = await deviceModel.find({ userId: accountId }).lean();
     assert.equal(stored.length, 3);
     assert.ok(stored.every((device) => device.status === 'pending'));
@@ -236,6 +262,10 @@ test(
     const survivor = retiredTarget === targetA ? root : targetA;
     const afterRetirement = await freshService.state({ accountId });
     assert.equal(afterRetirement.revision, 6);
+    await assert.rejects(gate.assertSource(accountId, retiredTarget.deviceId), {
+      code: 'CRYPTO_DEVICE_UNAUTHORIZED',
+    });
+    await gate.assertSource(accountId, survivor.deviceId, survivor);
     assert.equal(afterRetirement.rootDeviceId, survivor.deviceId);
     assert.deepEqual(
       new Set(afterRetirement.authorized),
@@ -313,6 +343,9 @@ test(
       /fixture migration rollback/,
     );
     assert.equal((await first.state({ accountId: legacyId })).state, 'migration-required');
+    await assert.rejects(gate.assertSource(legacyId, selected.deviceId), {
+      code: 'CRYPTO_DEVICE_UNAUTHORIZED',
+    });
     const migration = migrationFixture();
     const migrationChallenge = await migration.prepare(prepareArgs);
     const migrated = await migration.apply({
@@ -327,6 +360,15 @@ test(
       requested: [],
     });
     assert.deepEqual(await first.state({ accountId: legacyId }), migrated);
+    await gate.assertSource(legacyId, selected.deviceId, selected);
+    await assert.rejects(gate.assertSource(legacyId, unapproved.deviceId), {
+      code: 'CRYPTO_DEVICE_UNAUTHORIZED',
+    });
+    const senderRows = [selected, unapproved, old].map((d) => ({
+      senderAccountId: legacyId,
+      senderDeviceId: d.deviceId,
+    }));
+    assert.deepEqual(await gate.filterPendingSenders(senderRows), [senderRows[0]]);
     assert.deepEqual(
       await deviceModel.find({ userId: legacyId }).sort({ slot: 1 }).lean(),
       originalRegistry,

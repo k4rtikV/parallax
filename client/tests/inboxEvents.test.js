@@ -14,12 +14,19 @@ function fixture() {
       this.listeners = new Map();
       streams.push(this);
     }
-    addEventListener(type, callback) { this.listeners.set(type, callback); }
-    close() { this.closed = true; }
-    emit(type) { this.listeners.get(type)?.({ data: '{}' }); }
+    addEventListener(type, callback) {
+      this.listeners.set(type, callback);
+    }
+    close() {
+      this.closed = true;
+    }
+    emit(type) {
+      this.listeners.get(type)?.({ data: '{}' });
+    }
   }
   const stop = openInboxEvents({
-    conversationId: 'conversation', sessionId: 'session',
+    conversationId: 'conversation',
+    sessionId: 'session',
     onReady: () => events.push('ready'),
     onInbox: () => events.push('inbox'),
     onUnavailable: () => events.push('unavailable'),
@@ -83,9 +90,15 @@ test('live safety polling stays independent of pending retry and inbound recover
   const now = 100000;
   assert.equal(inboxDelay({ live: true, rows: [], now }), 30000);
   assert.equal(inboxDelay({ live: false, rows: [], now }), 4000);
-  assert.equal(inboxDelay({ live: true, rows: [{ status: 'pending', retryAt: now + 5000 }], now }), 5000);
+  assert.equal(
+    inboxDelay({ live: true, rows: [{ status: 'pending', retryAt: now + 5000 }], now }),
+    5000,
+  );
   assert.equal(inboxDelay({ live: true, rows: [{ status: 'receiving' }], now }), 4000);
-  assert.equal(inboxDelay({ live: true, rows: [{ status: 'pending', retryAt: now - 1 }], now }), 2000);
+  assert.equal(
+    inboxDelay({ live: true, rows: [{ status: 'pending', retryAt: now - 1 }], now }),
+    2000,
+  );
 });
 
 test('notification wakeups respect rate-limiting and minimum sync spacing', () => {
@@ -108,13 +121,17 @@ test('an established stream reconnects promptly, then backs off if reopening fai
 test('account-wide stream uses one endpoint without a conversation identifier', () => {
   let url;
   class Stream {
-    constructor(value) { url = value; }
+    constructor(value) {
+      url = value;
+    }
     addEventListener() {}
     close() {}
   }
   const stop = openInboxEvents({
     sessionId: 'session',
-    onReady() {}, onInbox() {}, onUnavailable() {},
+    onReady() {},
+    onInbox() {},
+    onUnavailable() {},
     EventSourceClass: Stream,
   });
   assert.equal(url, '/api/conversations/events?sessionId=session');

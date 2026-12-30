@@ -5,19 +5,36 @@ import { createRealtimeInbox } from '../src/services/realtimeInbox.js';
 
 class Stream extends EventEmitter {
   frames = [];
-  set(headers) { this.headers = headers; }
+  set(headers) {
+    this.headers = headers;
+  }
   flushHeaders() {}
   write(frame) {
     this.frames.push(frame);
     return !this.backpressure;
   }
-  end() { this.writableEnded = true; }
-  destroy() { this.destroyed = true; this.emit('close'); }
+  end() {
+    this.writableEnded = true;
+  }
+  destroy() {
+    this.destroyed = true;
+    this.emit('close');
+  }
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-function subscribe(hub, accountId, conversationId, authorize = async () => true, res = new Stream()) {
+function subscribe(
+  hub,
+  accountId,
+  conversationId,
+  authorize = async () => true,
+  res = new Stream(),
+) {
   const accepted = hub.subscribe({
-    accountId, conversationId, res, authorize, expiresAt: Date.now() + 60000,
+    accountId,
+    conversationId,
+    res,
+    authorize,
+    expiresAt: Date.now() + 60000,
   });
   return { accepted, res };
 }
@@ -39,7 +56,9 @@ test('inbox notifications are recipient and conversation scoped, with no message
 test('revoked or failed authorization closes the stream without emitting an inbox hint', async () => {
   const hub = createRealtimeInbox();
   const denied = subscribe(hub, 'bob', 'one', async () => false).res;
-  const failed = subscribe(hub, 'bob', 'one', async () => { throw Error('revoked'); }).res;
+  const failed = subscribe(hub, 'bob', 'one', async () => {
+    throw Error('revoked');
+  }).res;
   hub.publish({ recipientAccountId: 'bob', conversationId: 'one' });
   await tick();
   for (const res of [denied, failed]) {
@@ -72,7 +91,9 @@ test('concurrent hints coalesce and disconnect during authorization prevents lat
   let checks = 0;
   const { res } = subscribe(hub, 'a', 'one', () => {
     checks++;
-    return new Promise((resolve) => { complete = resolve; });
+    return new Promise((resolve) => {
+      complete = resolve;
+    });
   });
   hub.publish({ recipientAccountId: 'a', conversationId: 'one' });
   hub.publish({ recipientAccountId: 'a', conversationId: 'one' });

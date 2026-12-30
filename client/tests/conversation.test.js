@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openConversation, listConversations, getPeerDevices, fetchPendingInbox } from '../src/api/conversationApi.js';
+import {
+  openConversation,
+  listConversations,
+  getPeerDevices,
+  fetchPendingInbox,
+} from '../src/api/conversationApi.js';
 
 const accountId = '0123456789abcdef01234567';
 const peerId = '0123456789abcdef01234568';
@@ -81,8 +86,17 @@ test('conversation request distinguishes retryable gateways, malformed success a
 
 test('pending discovery validates session, distinct ordered conversations and advancing cursor', async (t) => {
   let result = { sessionId, conversations: [conversation], nextCursor: conversation.id };
-  const mocked = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(result)));
-  const fields = { after: null, deviceId: 'A'.repeat(32), issuedAt: Date.now(), signature: 'A'.repeat(86) };
+  const mocked = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(JSON.stringify(result)),
+  );
+  const fields = {
+    after: null,
+    deviceId: 'A'.repeat(32),
+    issuedAt: Date.now(),
+    signature: 'A'.repeat(86),
+  };
   const load = (after = null) => fetchPendingInbox({ ...identity, fields: { ...fields, after } });
   assert.deepEqual(await load(), { conversations: [conversation], nextCursor: conversation.id });
   assert.equal(mocked.mock.calls[0].arguments[0], '/api/conversations/pending-inbox');

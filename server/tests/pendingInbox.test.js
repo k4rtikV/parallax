@@ -10,13 +10,29 @@ const sessionId = crypto.randomUUID();
 const first = '1'.repeat(24);
 const second = '2'.repeat(24);
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-const signingKey = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64').replace(/=+$/, '');
+const signingKey = publicKey
+  .export({ type: 'spki', format: 'der' })
+  .subarray(-32)
+  .toString('base64')
+  .replace(/=+$/, '');
 const agreementKey = Buffer.alloc(32, 4).toString('base64').replace(/=+$/, '');
 
 function proof(after = null, session = sessionId, issuedAt = Date.now()) {
-  const signature = sign(null, Buffer.from(pendingInboxSignatureMessage({
-    accountId, sessionId: session, deviceId, issuedAt, after,
-  })), privateKey).toString('base64').replace(/=+$/, '');
+  const signature = sign(
+    null,
+    Buffer.from(
+      pendingInboxSignatureMessage({
+        accountId,
+        sessionId: session,
+        deviceId,
+        issuedAt,
+        after,
+      }),
+    ),
+    privateKey,
+  )
+    .toString('base64')
+    .replace(/=+$/, '');
   return { deviceId, issuedAt, after, signature };
 }
 
@@ -27,8 +43,12 @@ function fixture(records, registered = true) {
       findOne(filter) {
         assert.deepEqual(filter, { userId: accountId, deviceId, status: 'pending' });
         return {
-          select() { return this; },
-          async lean() { return registered ? { signingKey, agreementKey } : null; },
+          select() {
+            return this;
+          },
+          async lean() {
+            return registered ? { signingKey, agreementKey } : null;
+          },
         };
       },
     },
@@ -36,12 +56,26 @@ function fixture(records, registered = true) {
       find(filter) {
         calls.push(filter);
         return {
-          select(value) { assert.equal(value, 'conversationId'); return this; },
-          sort(value) { assert.deepEqual(value, { conversationId: 1 }); return this; },
-          limit(value) { assert.equal(value, PENDING_SCAN_BATCH + 1); return this; },
-          async lean() { return records.filter((record) =>
-            !filter.conversationId || record.conversationId > filter.conversationId.$gt
-          ).slice(0, PENDING_SCAN_BATCH + 1); },
+          select(value) {
+            assert.equal(value, 'conversationId');
+            return this;
+          },
+          sort(value) {
+            assert.deepEqual(value, { conversationId: 1 });
+            return this;
+          },
+          limit(value) {
+            assert.equal(value, PENDING_SCAN_BATCH + 1);
+            return this;
+          },
+          async lean() {
+            return records
+              .filter(
+                (record) =>
+                  !filter.conversationId || record.conversationId > filter.conversationId.$gt,
+              )
+              .slice(0, PENDING_SCAN_BATCH + 1);
+          },
         };
       },
     },
@@ -50,11 +84,18 @@ function fixture(records, registered = true) {
       return ids.map((id) => ({ id }));
     },
   });
-  return { calls, pending: (body, session = sessionId) => pending({ accountId, sessionId: session, body }) };
+  return {
+    calls,
+    pending: (body, session = sessionId) => pending({ accountId, sessionId: session, body }),
+  };
 }
 
 test('device proof scopes the pending search to recipient, exact target keys and unacknowledged envelopes', async () => {
-  const f = fixture([{ conversationId: first }, { conversationId: first }, { conversationId: second }]);
+  const f = fixture([
+    { conversationId: first },
+    { conversationId: first },
+    { conversationId: second },
+  ]);
   const result = await f.pending(proof());
   assert.deepEqual(result, { conversations: [{ id: first }, { id: second }], nextCursor: null });
   assert.deepEqual(f.calls[0], {
@@ -70,7 +111,10 @@ test('bounded cursor skips duplicate envelopes from one conversation and reaches
   ]);
   const page = await f.pending(proof());
   assert.deepEqual(page, { conversations: [{ id: first }], nextCursor: first });
-  assert.deepEqual(await f.pending(proof(first)), { conversations: [{ id: second }], nextCursor: null });
+  assert.deepEqual(await f.pending(proof(first)), {
+    conversations: [{ id: second }],
+    nextCursor: null,
+  });
   assert.deepEqual(f.calls[1].conversationId, { $gt: first });
 });
 

@@ -115,8 +115,11 @@ function mockModels(devices) {
   const models = {
     userModel: {
       find(filter) {
-        return query([aId, bId, cId].filter((id) => filter._id.$in.includes(id))
-          .map((id) => ({ _id: id, username: '_user', status: 'active' })));
+        return query(
+          [aId, bId, cId]
+            .filter((id) => filter._id.$in.includes(id))
+            .map((id) => ({ _id: id, username: '_user', status: 'active' })),
+        );
       },
       findOne(filter) {
         return query(
@@ -128,8 +131,11 @@ function mockModels(devices) {
     },
     conversationModel: {
       find(filter) {
-        return query(filter._id.$in.includes(conversationId) &&
-          filter.$or.some((f) => match(saved, f)) ? [saved] : []);
+        return query(
+          filter._id.$in.includes(conversationId) && filter.$or.some((f) => match(saved, f))
+            ? [saved]
+            : [],
+        );
       },
       findOne(filter) {
         return query(
@@ -161,11 +167,16 @@ function mockModels(devices) {
       },
       find(filter) {
         if (!filter.senderDeviceId) {
-          return query(records.filter((x) =>
-            x.recipientAccountId === filter.recipientAccountId &&
-            (!filter.conversationId || x.conversationId > filter.conversationId.$gt) &&
-            x.targets.some((target) => match(target, filter.targets.$elemMatch))
-          ).map((x) => ({ conversationId: x.conversationId })));
+          return query(
+            records
+              .filter(
+                (x) =>
+                  x.recipientAccountId === filter.recipientAccountId &&
+                  (!filter.conversationId || x.conversationId > filter.conversationId.$gt) &&
+                  x.targets.some((target) => match(target, filter.targets.$elemMatch)),
+              )
+              .map((x) => ({ conversationId: x.conversationId })),
+          );
         }
         return query(
           records
@@ -235,8 +246,12 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
   await once(server, 'listening');
   async function events(accountId, expectedSession = sessionId, headers = {}, accountWide = false) {
     return fetch(
-      'http://127.0.0.1:' + server.address().port + '/api/conversations/' +
-        (accountWide ? '' : conversationId + '/') + 'events?sessionId=' + encodeURIComponent(expectedSession),
+      'http://127.0.0.1:' +
+        server.address().port +
+        '/api/conversations/' +
+        (accountWide ? '' : conversationId + '/') +
+        'events?sessionId=' +
+        encodeURIComponent(expectedSession),
       {
         signal: AbortSignal.timeout(5000),
         headers: {
@@ -252,9 +267,15 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
     const deviceId = device.identity.deviceId;
     const issuedAt = Date.now();
     const after = null;
-    const signatures = await device.machine.sign(pendingInboxSignatureMessage({
-      accountId, deviceId, sessionId, issuedAt, after,
-    }));
+    const signatures = await device.machine.sign(
+      pendingInboxSignatureMessage({
+        accountId,
+        deviceId,
+        sessionId,
+        issuedAt,
+        after,
+      }),
+    );
     let signature;
     try {
       signature = JSON.parse(signatures.asJSON())[device.identity.userId]['ed25519:' + deviceId];
@@ -432,7 +453,10 @@ test('real Olm messages pass through authenticated HTTP delivery, retry without 
     reader = undefined;
     const pending = await pendingHttp(b);
     assert.equal(pending.status, 200);
-    assert.deepEqual(pending.data.conversations.map((item) => item.id), [conversationId]);
+    assert.deepEqual(
+      pending.data.conversations.map((item) => item.id),
+      [conversationId],
+    );
     assert.equal(pending.data.nextCursor, null);
     assert.deepEqual((await pendingHttp(extra)).data.conversations, []);
     assert.deepEqual((await pendingHttp(a)).data.conversations, []);

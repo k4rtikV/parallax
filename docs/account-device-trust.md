@@ -314,3 +314,62 @@ outbox/inbox recovery, two-way delivery, and inability of unapproved and
 retired devices to receive or send. Confirm legacy accounts and all prior
 functionality with enforcement off. Only after these checks, explicit
 migration and a reviewed cutover plan should the switch be activated.
+
+## P4.6.6 — Cutover validation and audit checkpoint (30 December 2026)
+
+Baseline audited: GitHub commit
+`b938d12785993e2517ce3ce8e786c72df53e6e2a` ("auth enforcement").
+All 44 files changed from the previous commit matched the local test baseline
+by Git blob SHA. The cutover package adds regression coverage, an offline test
+runner, formatting cleanup and a targeted Mongoose dependency patch.
+
+### Verification performed
+
+- All 234 database-independent Node tests passed, with no failures or skips,
+  including the new combined migration/maintenance/retirement and pending-inbox
+  cursor/filter regressions. Test fixtures use real Ed25519 signatures but
+  memory-backed records; they cannot establish MongoDB transactional correctness.
+- The production client build, ESLint-compatible Oxlint checks (zero errors;
+  six existing warnings), and Prettier checks passed.
+- The dependency audit initially identified the moderate Mongoose advisory
+  GHSA-5cx5-32j5-vrmm. The server dependency and lockfile were upgraded to
+  Mongoose 9.13.5; the subsequent npm audit returned zero known vulnerabilities.
+- The headless Chromium fixture exercised actual Matrix WASM, browser stores,
+  the enrollment UI, proof-only unlock, first-device authorization, a second
+  independent browser's fingerprint approval/re-unlock, the contact
+  verification gate and signed retirement disabling the retired browser. The API used real trust and inventory services with
+  fixture records and mocked account/session/conversation metadata, not Atlas.
+- The real MongoDB integration suite was extended to check the authorization
+  boundary before bootstrap, after enrollment, after signed retirement and
+  before/after legacy migration. The real database tests remain unexecuted
+  in this environment: disposable local MongoDB binaries could not start.
+
+### Required operator verification before activation
+
+1. Keep `PARALLAX_DEVICE_AUTHORIZATION_ENFORCEMENT=off`; do not change
+   browser storage, retire devices, or alter existing account ledgers.
+2. Install the verified lockfile using `npm ci`. Run
+   `npm run test:device-cutover-db` against the existing development environment.
+   It invokes the device trust, conversation and key inventory integration
+   tests sequentially. They create isolated, randomly named
+   `parallax_test_...` databases and clean up their test collections. Do not
+   run against a production environment. MongoDB must support transactions.
+3. Complete a disposable-account, real database and real browser test of
+   authorized send/receive, peer verification, locked/offline outbox and inbox
+   recovery, and rejection of unapproved/retired devices. Confirm the previous
+   behavior with enforcement off. No test may automatically migrate live accounts.
+4. Review the selected original device/fingerprint for each actual legacy account
+   and follow the explicit migration procedure in P4.6.4 only after the
+   integration result is reviewed. Do not clear browser storage.
+5. Enable enforcement only for a reviewed local development cutover after all
+   participating accounts and intended devices are ready; restart all API
+   processes consistently and verify both directions of messaging. Keep an
+   operational rollback plan. Switching the flag off changes enforcement,
+   not migrated ledger or retired device state.
+
+The test checkpoint does not establish strict serializable revocation,
+production-deployment safety, or transferable history. Do not label
+enforcement activated or production-ready based on offline tests alone.
+File-sharing implementation may proceed independently, but encrypted file
+delivery must adopt the same authorized-device and independent contact
+verification boundaries before it is enabled.

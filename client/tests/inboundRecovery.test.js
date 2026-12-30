@@ -375,7 +375,10 @@ test('only displayed received rows can be marked read; failed persistence preser
   await messaging.markRead({ conversation, displayedIds: ['unrelated'] });
   assert.equal(await messaging.unreadCount(conversation), 1);
   state.failWrite = () => true;
-  await assert.rejects(messaging.markRead({ conversation, displayedIds: [row.id] }), /history write failure/);
+  await assert.rejects(
+    messaging.markRead({ conversation, displayedIds: [row.id] }),
+    /history write failure/,
+  );
   assert.equal(await messaging.unreadCount(conversation), 1);
   state.failWrite = null;
   await messaging.markRead({ conversation, displayedIds: [row.id] });
